@@ -136,8 +136,8 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
     else if(event.event==='completed'){completed=true;const result=String(event.result||'Workflow completed with no text output.');const trace:ExecutionStep[]=event.nodes||[];setWorkflowResult(result);setExecutionSteps(trace);setRuns(old=>[event.run||{id:makeId(),workflow_id:workflowId,name:workflowName,status:'completed',result,at:new Date().toLocaleString('en-GB'),nodes:trace},...old].slice(0,20));}
     else if(event.event==='error')throw new Error(event.message||'Workflow execution failed.');
    };
-   while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const blocks=buffer.split('\\n\\n');buffer=blocks.pop()||'';for(const block of blocks){const line=block.split('\\n').find(part=>part.startsWith('data:'));if(line)handleEvent(JSON.parse(line.slice(5).trim()));}}
-   if(buffer.trim()){const line=buffer.split('\\n').find(part=>part.startsWith('data:'));if(line)handleEvent(JSON.parse(line.slice(5).trim()));}
+   while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const blocks=buffer.split('\n\n');buffer=blocks.pop()||'';for(const block of blocks){const line=block.split('\n').find(part=>part.startsWith('data:'));if(line)handleEvent(JSON.parse(line.slice(5).trim()));}}
+   if(buffer.trim()){const line=buffer.split('\n').find(part=>part.startsWith('data:'));if(line)handleEvent(JSON.parse(line.slice(5).trim()));}
    if(!completed)throw new Error('Workflow stream ended before a completion event was received.');
   }catch(e){setError(e instanceof Error?e.message:'Workflow execution failed.');}
   finally{setBusyId('');}
