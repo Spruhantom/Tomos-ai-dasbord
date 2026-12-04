@@ -213,7 +213,7 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
         if node.type == "prompt":
             if not node.prompt.strip():
                 raise HTTPException(status_code=422, detail=f"Prompt node '{node.title}' is empty.")
-            current_input = (current_input + "\\n\\n" + node.prompt).strip()
+            current_input = (current_input + "\n\n" + node.prompt).strip()
             results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
         elif node.type == "agent":
             agent = _agents.get(node.agent_id or "")
