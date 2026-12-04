@@ -130,8 +130,10 @@ async def lm_studio_chat(request: ChatRequest) -> dict:
 from uuid import uuid4
 
 from app.skill_registry import SkillRegistry, SkillValidationError
+from app.agent_store import AgentStore
 
 _skill_registry = SkillRegistry()
+_agent_store = AgentStore()
 
 
 class AgentCreate(BaseModel):
@@ -161,7 +163,7 @@ class WorkflowRunRequest(BaseModel):
     input: str = Field(default="", max_length=20000)
 
 
-_agents: dict[str, dict] = {}
+_agents: dict[str, dict] = {agent["id"]: agent for agent in _agent_store.list_all()}
 
 
 @app.get("/api/agents")
@@ -180,6 +182,7 @@ async def create_agent(agent: AgentCreate) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     record = {"id": agent_id, **agent.model_dump()}
     _agents[agent_id] = record
+    _agent_store.save(record)
     return record
 
 
@@ -187,6 +190,7 @@ async def create_agent(agent: AgentCreate) -> dict:
 async def delete_agent(agent_id: str) -> dict:
     if _agents.pop(agent_id, None) is None:
         raise HTTPException(status_code=404, detail="Agent not found.")
+    _agent_store.delete(agent_id)
     return {"deleted": True, "id": agent_id}
 
 
@@ -307,6 +311,7 @@ async def prepare_agent_task(agent_id: str, request: AgentPrepareRequest) -> dic
             if chosen["id"] not in assigned:
                 assigned.append(chosen["id"])
                 agent["skill_ids"] = assigned
+                _agent_store.save(agent)
             return {"status": "ready", "reason": decision["reason"], "assigned_skill": chosen}
         if decision["status"] == "ready":
             return {"status": "ready", "reason": decision["reason"], "assigned_skill": None}
@@ -408,6 +413,7 @@ async def approve_skill(skill_id: str, request: SkillApprovalRequest | None = No
             if skill_id not in assigned:
                 assigned.append(skill_id)
                 agent["skill_ids"] = assigned
+                _agent_store.save(agent)
         return skill
     except SkillValidationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
