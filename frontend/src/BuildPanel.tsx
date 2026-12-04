@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowDown, ArrowUp, Bot, Check, CirclePlay, GitBranch, Plus, Save, Sparkles, Trash2, Workflow, X } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch, Plus, Save, Sparkles, Trash2, Workflow, X } from 'lucide-react';
 
 type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string };
 type Node = { id: string; type: 'prompt' | 'agent' | 'output'; title: string; prompt: string; agent_id: string };
