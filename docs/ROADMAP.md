@@ -11,6 +11,8 @@
 - [ ] Provider interface and secure server-side configuration
 - [ ] OpenAI-compatible cloud provider adapter
 - [ ] Ollama local provider adapter
+- [x] LM Studio OpenAI-compatible adapter foundation (model listing and chat completion client)
+- [ ] Wire LM Studio into provider registry, dashboard settings and streaming chat API
 - [ ] Streaming chat API and persistent conversation history
 - [ ] Model selection and connection diagnostics
 
