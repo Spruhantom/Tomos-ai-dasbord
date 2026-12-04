@@ -69,3 +69,22 @@ Agent profiles have a name, specialist role, instructions, and an assigned provi
 - `POST /api/workflows/run` — execute a sequential workflow.
 
 **Early-access storage limitation:** agent profiles currently live in backend process memory and are lost when the API process restarts. Workflow definitions and recent run history are saved in the browser's local storage on that device. They are not yet synchronised across users or devices. Persistent storage, drag-and-drop graph editing, branches, permission scopes and agent handoffs remain planned work.
+
+
+## Self-extending agent skills (planned)
+
+TomOS is intended to support agents that can recognise when a task requires a capability that is not available in the approved skill registry. Rather than simply failing, the agent should be able to ask its configured AI model to **design and draft a new skill** for that capability.
+
+The planned lifecycle is:
+
+1. **Detect:** identify the missing capability and explain why the task needs it.
+2. **Design:** generate a structured skill specification, implementation and usage instructions.
+3. **Validate:** check the skill schema, run automated tests and perform security/policy checks.
+4. **Sandbox:** execute tests and dry runs in an isolated, least-privilege environment with resource and network limits.
+5. **Review:** present the skill, requested permissions, source/provenance and validation results to the user.
+6. **Approve and install:** require explicit user approval before the skill becomes available to agents or can access tools/data.
+7. **Maintain:** version approved skills, record audit events, and support disable/rollback.
+
+A generated skill must not automatically receive shell, filesystem, browser, network, credential or other tool access. Permissions must be explicit and scoped; consequential external actions should still require confirmation. Failed validation means the skill stays inactive. The AI may propose revisions, but it must not bypass validation, approve its own skill, or silently change an installed skill's permissions.
+
+This is a **planned capability**, not part of the current agent runner. Current agents only send model requests and do not yet install or execute skills.
