@@ -6,7 +6,7 @@ A voice-first, all-in-one AI workspace for web and Linux desktop.
 - Responsive web application and Linux desktop shell (Tauri planned).
 - Voice-first assistant with text fallback, push-to-talk, speech recognition and spoken responses.
 - Cloud and local model providers behind a shared adapter interface.
-- Visual workflow builder and specialised agents.
+- Visual workflow builder, specialised agents and a planned self-extending skill system that can draft missing skills for validation and user approval.
 - Secure configuration: provider secrets stay server-side and are never committed.
 
 ## Architecture
