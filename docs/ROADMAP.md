@@ -40,7 +40,7 @@
 - [ ] Agent permission scopes, tool access and multi-agent handoffs
 
 ## Milestone 5 — Self-extending agent skills
-- [ ] Detect automatically when an assigned task needs a skill that is not present in the approved skill registry
+- [x] Assess assigned tasks for missing capabilities and offer an instruction-only skill draft for approval
 - [x] Ask the selected AI model to draft a structured, instruction-only skill specification from task requirements
 - [ ] Validate generated skills against a defined schema, required tests and policy/security checks
 - [ ] Run generated skills in an isolated, least-privilege sandbox with resource limits
