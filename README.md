@@ -47,3 +47,8 @@ Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env.local` if the ba
 ## Security
 
 Never put API keys in frontend environment variables or commit secrets. Use backend environment variables or a future encrypted settings store. Voice capture is user-initiated; the browser will request microphone permission.
+
+
+## Workflows and agents
+
+The dashboard includes a visual sequential workflow builder and specialist AI agent workspace. Create agents with dedicated instructions and model assignments, run them directly, and connect prompt, agent and output steps into a workflow. See [provider and workspace API documentation](docs/PROVIDERS.md) for endpoints and current early-access storage limitations.
