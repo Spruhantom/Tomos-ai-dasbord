@@ -42,6 +42,35 @@ class LMStudioProvider:
         except (httpx.HTTPError, ValueError) as exc:
             raise LMStudioError(f"Could not retrieve models from LM Studio: {exc}") from exc
         return payload.get("data", [])
+    async def stream_chat(
+        self, *, model: str, messages: list[dict[str, str]], temperature: float = 0.7
+    ):
+        """Yield incremental assistant text from the OpenAI-compatible stream."""
+        import json
+        try:
+            async with httpx.AsyncClient(timeout=None) as client:
+                async with client.stream(
+                    "POST", f"{self.base_url}/chat/completions", headers=self._headers(),
+                    json={"model": model, "messages": messages, "temperature": temperature, "stream": True},
+                ) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        if not data:
+                            continue
+                        event = json.loads(data)
+                        choices = event.get("choices", [])
+                        if choices:
+                            token = choices[0].get("delta", {}).get("content")
+                            if isinstance(token, str) and token:
+                                yield token
+        except (httpx.HTTPError, ValueError) as exc:
+            raise LMStudioError(f"LM Studio streaming request failed: {exc}") from exc
+
 
     async def chat_completion(
         self,
