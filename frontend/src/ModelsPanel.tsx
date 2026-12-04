@@ -3,7 +3,7 @@ import { Activity, Boxes, BrainCircuit, Check, RefreshCw, Sparkles } from 'lucid
 type Model = { id: string; owned_by?: string };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 export default function ModelsPanel() {
- const [connected,setConnected]=useState(false),[models,setModels]=useState<Model[]>([]),[selected,setSelected]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [connected,setConnected]=useState(false),[models,setModels]=useState<Model[]>([]),[selected,setSelected]=useState(() => localStorage.getItem('tomos-selected-model') || ''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const refresh=async()=>{setBusy(true);setError('');try{const s=await fetch(API+'/api/providers/lm-studio/status');if(!s.ok)throw new Error('Could not check LM Studio.');const st=await s.json();setConnected(Boolean(st.connected));if(!st.connected){setModels([]);setSelected('');throw new Error(st.error||'LM Studio is not reachable. Start its Local Server.');}const r=await fetch(API+'/api/providers/lm-studio/models');const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not retrieve models.');const list:Model[]=data.models||[];setModels(list);setSelected(old=>list.some(m=>m.id===old)?old:(list[0]?.id||''));if(!list.length)setError('Connected, but no models are loaded. Load one in LM Studio and refresh.');}catch(e){setConnected(false);setError(e instanceof Error?e.message:'Could not contact backend.');}finally{setBusy(false);}};
  useEffect(()=>{void refresh();},[]);
  useEffect(()=>{localStorage.setItem('tomos-selected-model',selected);window.dispatchEvent(new CustomEvent('tomos-model-selected',{detail:selected}));},[selected]);
