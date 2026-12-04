@@ -388,10 +388,23 @@ async def draft_skill(request: SkillDraftRequest) -> dict:
         raise HTTPException(status_code=422, detail=f"Model returned an invalid skill draft: {exc}") from exc
 
 
+class SkillApprovalRequest(BaseModel):
+    agent_id: str | None = None
+
+
 @app.post("/api/skills/{skill_id}/approve")
-async def approve_skill(skill_id: str) -> dict:
+async def approve_skill(skill_id: str, request: SkillApprovalRequest | None = None) -> dict:
     try:
-        return _skill_registry.approve(skill_id)
+        skill = _skill_registry.approve(skill_id)
+        if request and request.agent_id:
+            agent = _agents.get(request.agent_id)
+            if agent is None:
+                raise HTTPException(status_code=404, detail="Agent for skill assignment was not found.")
+            assigned = list(agent.get("skill_ids", []))
+            if skill_id not in assigned:
+                assigned.append(skill_id)
+                agent["skill_ids"] = assigned
+        return skill
     except SkillValidationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
