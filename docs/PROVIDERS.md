@@ -47,3 +47,8 @@ Install Ollama, pull a model (for example `ollama pull llama3.2`), and ensure it
 ### Security and networking
 
 For Docker, loopback addresses inside the backend container refer to the container, not the host. Configure a private address reachable from the backend. Do not expose local inference endpoints to untrusted networks. Configure cloud keys through your deployment's secret/environment manager, not source control.
+
+
+## Voice and conversation storage
+
+The web assistant streams model output to the chat and stores the most recent 100 messages in that browser's local storage. This history is local to the browser/device and has no server-side synchronisation yet. Optional spoken replies use the browser's speech synthesis engine with an English (UK) voice preference; starting microphone dictation or turning spoken replies off interrupts playback.
