@@ -18,8 +18,8 @@
 
 ## Milestone 3 — Voice-first assistant
 - [ ] Streaming speech-to-text
-- [ ] Speech synthesis and interrupt playback
-- [ ] Push-to-talk and configurable activation
+- [x] Optional browser speech synthesis for AI replies with interrupt/cancel
+- [x] Click-to-talk browser dictation with interruption of spoken replies
 - [ ] Voice command intent routing with confirmation for consequential actions
 
 ## Milestone 4 — Workflow and agents
