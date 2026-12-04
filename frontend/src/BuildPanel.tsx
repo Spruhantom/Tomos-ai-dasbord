@@ -61,13 +61,11 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const updateNode=(id:string,patch:Partial<Node>)=>setNodes(n=>n.map(x=>x.id===id?{...x,...patch}:x));
  const moveNode=(index:number,delta:number)=>setNodes(n=>{const target=index+delta;if(target<0||target>=n.length)return n;const copy=[...n];[copy[index],copy[target]]=[copy[target],copy[index]];return copy;});
  const runWorkflow=async()=>{
-  if(!selectedModel)return setError('Select a model in Models & providers first.');
   if(!nodes.length)return setError('Add at least one workflow step.');
   if(nodes.some(n=>n.type==='agent'&&!n.agent_id))return setError('Choose an agent for every agent step.');
-  const [provider,model]=selectedModel.includes('::')?selectedModel.split('::',2):['lm-studio',selectedModel];
   setBusyId('workflow');setError('');setWorkflowResult('');
   try{
-   const r=await fetch(API+'/api/workflows/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:workflowName,provider,model,input:workflowInput,nodes})});
+   const r=await fetch(API+'/api/workflows/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:workflowName,input:workflowInput,nodes})});
    const data=await r.json();if(!r.ok)throw new Error(data.detail||'Workflow execution failed.');
    const result=String(data.result||'Workflow completed with no text output.');setWorkflowResult(result);
    setRuns(old=>[{id:makeId(),name:workflowName,status:data.status,result,at:new Date().toLocaleString('en-GB')},...old].slice(0,20));
