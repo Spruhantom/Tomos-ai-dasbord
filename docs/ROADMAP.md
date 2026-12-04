@@ -13,7 +13,7 @@
 - [x] OpenAI cloud provider adapter with backend-only API key
 - [x] Shared provider selection and unified chat API
 - [x] LM Studio model discovery and selection UI
-- [ ] Multi-provider selection UI and model-aware chat UX
+- [x] Multi-provider selection UI and model-aware chat UX
 - [ ] Streaming chat API and persistent conversation history
 
 ## Milestone 3 — Voice-first assistant
