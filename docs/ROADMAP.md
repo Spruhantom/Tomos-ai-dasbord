@@ -8,15 +8,13 @@
 - [x] Add automated frontend build and backend API checks to CI
 
 ## Milestone 2 — Real AI conversations
-- [x] LM Studio OpenAI-compatible adapter (model listing and chat completion client)
-- [x] Wire LM Studio into FastAPI status, model discovery and chat endpoints
-- [x] Add backend tests for LM Studio routes and request validation
-- [ ] Shared provider interface and secure server-side configuration
-- [ ] OpenAI-compatible cloud provider adapter
-- [ ] Ollama local provider adapter
-- [x] Add LM Studio model discovery and selection UI
+- [x] LM Studio OpenAI-compatible adapter and endpoints
+- [x] Ollama local provider adapter and unified model discovery
+- [x] OpenAI cloud provider adapter with backend-only API key
+- [x] Shared provider selection and unified chat API
+- [x] LM Studio model discovery and selection UI
+- [ ] Multi-provider selection UI and model-aware chat UX
 - [ ] Streaming chat API and persistent conversation history
-- [x] Model selection and connection diagnostics in the UI
 
 ## Milestone 3 — Voice-first assistant
 - [ ] Streaming speech-to-text
