@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+import asyncio
 import json
 import time
 
@@ -220,7 +221,7 @@ async def run_agent(agent_id: str, request: AgentRunRequest) -> dict:
 
 
 @app.post("/api/workflows/run")
-async def run_workflow(request: WorkflowRunRequest) -> dict:
+async def run_workflow(request: WorkflowRunRequest, on_event=None) -> dict:
     """Run a bounded workflow with prompt, agent, output and conditional branch nodes."""
     ids = [node.id for node in request.nodes]
     if len(ids) != len(set(ids)):
@@ -245,6 +246,8 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
             raise HTTPException(status_code=422, detail="Workflow exceeded its step execution limit.")
         visited.add(current_id)
         node = node_map[current_id]
+        if on_event is not None:
+            await on_event({"event": "node_started", "node_id": node.id, "type": node.type, "title": node.title})
         step_started = time.perf_counter()
         next_id = (
             request.nodes[positions[current_id] + 1].id
@@ -288,6 +291,8 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
         else:
             results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
         results[-1]["duration_ms"] = round((time.perf_counter() - step_started) * 1000, 2)
+        if on_event is not None:
+            await on_event({"event": "node_completed", "node": results[-1]})
         current_id = next_id
     return {"workflow": request.name, "status": "completed", "result": current_input, "nodes": results}
 
@@ -529,4 +534,69 @@ async def run_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -> d
         result=result["result"],
         nodes=result["nodes"],
     )
+
     return {**result, "workflow_id": workflow_id, "run": run_record}
+
+
+@app.post("/api/workspace/workflows/{workflow_id}/run/stream")
+async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -> StreamingResponse:
+    """Execute a saved workflow and stream node lifecycle events as server-sent events."""
+    ids = [node.id for node in request.nodes]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(status_code=422, detail="Workflow node IDs must be unique.")
+    _workflow_store.save({
+        "id": workflow_id,
+        "name": request.name,
+        "input": request.input,
+        "nodes": [node.model_dump() for node in request.nodes],
+    })
+
+    async def event_stream():
+        queue: asyncio.Queue = asyncio.Queue()
+
+        async def publish(event: dict) -> None:
+            await queue.put(event)
+
+        async def execute() -> None:
+            try:
+                result = await run_workflow(request, on_event=publish)
+                run_record = _workflow_store.add_run(
+                    workflow_id=workflow_id,
+                    workflow_name=request.name,
+                    status=result["status"],
+                    result=result["result"],
+                    nodes=result["nodes"],
+                )
+                await queue.put({
+                    "event": "completed",
+                    "result": result["result"],
+                    "nodes": result["nodes"],
+                    "run": run_record,
+                })
+            except HTTPException as exc:
+                await queue.put({"event": "error", "message": str(exc.detail), "status_code": exc.status_code})
+            except Exception:
+                await queue.put({"event": "error", "message": "Workflow execution failed unexpectedly.", "status_code": 500})
+            finally:
+                await queue.put(None)
+
+        task = asyncio.create_task(execute())
+        try:
+            while True:
+                event = await queue.get()
+                if event is None:
+                    break
+                yield f"data: {json.dumps(event)}\\n\\n"
+        finally:
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
