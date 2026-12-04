@@ -426,3 +426,68 @@ async def delete_skill(skill_id: str) -> dict:
     except SkillValidationError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"deleted": True, "id": skill_id}
+
+# Persistent shared workflow workspace API.
+from app.workflow_store import WorkflowStore
+
+_workflow_store = WorkflowStore()
+
+
+class WorkflowSaveRequest(BaseModel):
+    id: str | None = Field(default=None, min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    nodes: list[WorkflowNode] = Field(min_length=1, max_length=30)
+    input: str = Field(default="", max_length=20000)
+
+
+@app.get("/api/workspace/workflows")
+async def list_saved_workflows() -> dict:
+    return {"workflows": _workflow_store.list_all()}
+
+
+@app.post("/api/workspace/workflows", status_code=200)
+async def save_workflow(request: WorkflowSaveRequest) -> dict:
+    ids = [node.id for node in request.nodes]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(status_code=422, detail="Workflow node IDs must be unique.")
+    saved = _workflow_store.save({
+        "id": request.id,
+        "name": request.name,
+        "input": request.input,
+        "nodes": [node.model_dump() for node in request.nodes],
+    })
+    return {"workflow": saved}
+
+
+@app.delete("/api/workspace/workflows/{workflow_id}")
+async def delete_saved_workflow(workflow_id: str) -> dict:
+    if not _workflow_store.delete(workflow_id):
+        raise HTTPException(status_code=404, detail="Workflow not found.")
+    return {"deleted": True, "id": workflow_id}
+
+
+@app.get("/api/workspace/workflows/runs")
+async def list_workflow_runs(workflow_id: str | None = None, limit: int = 20) -> dict:
+    return {"runs": _workflow_store.list_runs(workflow_id=workflow_id, limit=limit)}
+
+
+@app.post("/api/workspace/workflows/{workflow_id}/run")
+async def run_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -> dict:
+    ids = [node.id for node in request.nodes]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(status_code=422, detail="Workflow node IDs must be unique.")
+    _workflow_store.save({
+        "id": workflow_id,
+        "name": request.name,
+        "input": request.input,
+        "nodes": [node.model_dump() for node in request.nodes],
+    })
+    result = await run_workflow(request)
+    _workflow_store.add_run(
+        workflow_id=workflow_id,
+        workflow_name=request.name,
+        status=result["status"],
+        result=result["result"],
+        nodes=result["nodes"],
+    )
+    return {**result, "workflow_id": workflow_id}
