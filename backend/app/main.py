@@ -140,6 +140,7 @@ class AgentCreate(BaseModel):
     instructions: str = Field(min_length=1, max_length=12000)
     provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
+    skill_ids: list[str] = Field(default_factory=list, max_length=20)
 
 
 class AgentRunRequest(BaseModel):
@@ -171,6 +172,12 @@ async def list_agents() -> dict:
 @app.post("/api/agents", status_code=201)
 async def create_agent(agent: AgentCreate) -> dict:
     agent_id = str(uuid4())
+    try:
+        for skill_id in agent.skill_ids:
+            if _skill_registry.get_active(skill_id) is None:
+                raise SkillValidationError(f"Skill '{skill_id}' is not approved or does not exist.")
+    except SkillValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     record = {"id": agent_id, **agent.model_dump()}
     _agents[agent_id] = record
     return record
@@ -188,11 +195,12 @@ async def run_agent(agent_id: str, request: AgentRunRequest) -> dict:
     agent = _agents.get(agent_id)
     if agent is None:
         raise HTTPException(status_code=404, detail="Agent not found.")
+    skill_context = _skill_registry.instructions_for(agent.get("skill_ids", []))
     try:
         result = await get_provider(agent["provider"]).chat_completion(
             model=agent["model"],
             messages=[
-                {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}"},
+                {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}\\n\\nApproved reusable skills:\\n{skill_context}"},
                 {"role": "user", "content": request.task},
             ],
         )
@@ -221,11 +229,12 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
             agent = _agents.get(node.agent_id or "")
             if agent is None:
                 raise HTTPException(status_code=422, detail=f"Agent for node '{node.title}' was not found.")
+            skill_context = _skill_registry.instructions_for(agent.get("skill_ids", []))
             try:
                 response = await get_provider(agent["provider"]).chat_completion(
                     model=agent["model"],
                     messages=[
-                        {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}"},
+                        {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}\\n\\nApproved reusable skills:\\n{skill_context}"},
                         {"role": "user", "content": current_input or "Complete your assigned task."},
                     ],
                 )
