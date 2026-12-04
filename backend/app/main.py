@@ -394,12 +394,12 @@ class SkillApprovalRequest(BaseModel):
 
 @app.post("/api/skills/{skill_id}/approve")
 async def approve_skill(skill_id: str, request: SkillApprovalRequest | None = None) -> dict:
+    if request and request.agent_id and request.agent_id not in _agents:
+        raise HTTPException(status_code=404, detail="Agent for skill assignment was not found.")
     try:
         skill = _skill_registry.approve(skill_id)
         if request and request.agent_id:
-            agent = _agents.get(request.agent_id)
-            if agent is None:
-                raise HTTPException(status_code=404, detail="Agent for skill assignment was not found.")
+            agent = _agents[request.agent_id]
             assigned = list(agent.get("skill_ids", []))
             if skill_id not in assigned:
                 assigned.append(skill_id)
