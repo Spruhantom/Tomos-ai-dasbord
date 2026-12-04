@@ -22,7 +22,7 @@ Configure and start LM Studio's Local Server, then run the backend. The API prov
 
 ## Development status
 
-The dashboard shell, voice dictation, LM Studio connection diagnostics, model discovery/selection UI and non-streaming assistant chat integration are in place. Streaming responses, persistent conversation history, Ollama and cloud providers remain planned.
+The dashboard shell, browser voice dictation and spoken replies, streaming chat, LM Studio/Ollama/OpenAI-compatible providers, model selection, sequential workflows and specialist agents are implemented. Chat history and workflow definitions are currently browser-local; agent profiles remain process-local. A persistent SQLite skill registry now supports AI-generated instruction-only skill drafts, explicit approval and reuse by agents/workflows. Automatic missing-skill detection, executable skill support, sandboxing and skill version history are not implemented yet.
 
 ## Run locally
 
@@ -51,4 +51,4 @@ Never put API keys in frontend environment variables or commit secrets. Use back
 
 ## Workflows and agents
 
-The dashboard includes a visual sequential workflow builder and specialist AI agent workspace. Create agents with dedicated instructions and model assignments, run them directly, and connect prompt, agent and output steps into a workflow. See [provider and workspace API documentation](docs/PROVIDERS.md) for endpoints and current early-access storage limitations.
+The dashboard includes a visual sequential workflow builder and specialist AI agent workspace. The backend also exposes `/api/skills`, `/api/skills/draft` and `/api/skills/{skill_id}/approve`. Generated skills are stored as pending instruction-only drafts; after explicit approval they can be assigned to agents through `skill_ids` and are included in agent/workflow model context. No generated code is executed and no tool permissions are granted. See [provider and workspace API documentation](docs/PROVIDERS.md) for current API and storage limitations.
