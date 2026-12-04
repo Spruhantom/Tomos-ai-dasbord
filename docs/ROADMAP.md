@@ -5,16 +5,18 @@
 - [x] Create responsive dashboard shell
 - [x] Add voice dictation using browser speech recognition where supported
 - [x] Add FastAPI health endpoint
-- [ ] Add automated frontend and backend checks
+- [x] Add automated frontend build and backend API checks to CI
 
 ## Milestone 2 — Real AI conversations
-- [ ] Provider interface and secure server-side configuration
+- [x] LM Studio OpenAI-compatible adapter (model listing and chat completion client)
+- [x] Wire LM Studio into FastAPI status, model discovery and chat endpoints
+- [x] Add backend tests for LM Studio routes and request validation
+- [ ] Shared provider interface and secure server-side configuration
 - [ ] OpenAI-compatible cloud provider adapter
 - [ ] Ollama local provider adapter
-- [x] LM Studio OpenAI-compatible adapter foundation (model listing and chat completion client)
-- [ ] Wire LM Studio into provider registry, dashboard settings and streaming chat API
+- [ ] Wire provider discovery and model selection into dashboard settings
 - [ ] Streaming chat API and persistent conversation history
-- [ ] Model selection and connection diagnostics
+- [ ] Model selection and connection diagnostics in the UI
 
 ## Milestone 3 — Voice-first assistant
 - [ ] Streaming speech-to-text
