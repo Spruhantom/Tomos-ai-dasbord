@@ -152,8 +152,6 @@ class WorkflowNode(BaseModel):
 
 class WorkflowRunRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
-    model: str = Field(min_length=1, max_length=256)
     nodes: list[WorkflowNode] = Field(min_length=1, max_length=30)
     input: str = Field(default="", max_length=20000)
 
@@ -220,8 +218,8 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
             if agent is None:
                 raise HTTPException(status_code=422, detail=f"Agent for node '{node.title}' was not found.")
             try:
-                response = await get_provider(request.provider).chat_completion(
-                    model=request.model,
+                response = await get_provider(agent["provider"]).chat_completion(
+                    model=agent["model"],
                     messages=[
                         {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}"},
                         {"role": "user", "content": current_input or "Complete your assigned task."},
