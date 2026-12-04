@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch, Plus, Save, Sparkles, Trash2, Workflow, X } from 'lucide-react';
 
-type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string };
+type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string; skill_ids?: string[] };
 type Node = { id: string; type: 'prompt' | 'agent' | 'output'; title: string; prompt: string; agent_id: string };
 type RunRecord = { id: string; name: string; status: string; result: string; at: string };
 type Skill = { id: string; name: string; description: string; instructions: string; status: 'pending' | 'active' };
@@ -16,7 +16,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const [agents,setAgents]=useState<Agent[]>([]);
  const [skills,setSkills]=useState<Skill[]>([]);
  const [skillTask,setSkillTask]=useState('');
- const [skillBusy,setSkillBusy]=useState(false);
+ const [skillBusy,setSkillBusy]=useState(false);\n const [selectedSkillIds,setSelectedSkillIds]=useState<string[]>([]);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -45,7 +45,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   if(skillTask.trim().length<10)return setError('Describe the missing capability in at least 10 characters.');
   if(!selectedModel)return setError('Select a model before generating a skill draft.');
   setSkillBusy(true);setError('');setNotice('');
-  try{const r=await fetch(API+'/api/skills/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:skillTask,provider:agentProvider,model:agentModel})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not generate skill draft.');setSkills(old=>[data,...old]);setSkillTask('');setNotice('Skill draft created. Review it and approve it before use.');}
+  try{const r=await fetch(API+'/api/skills/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:skillTask,provider:agentProvider,model:agentModel,skill_ids:selectedSkillIds})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not generate skill draft.');setSkills(old=>[data,...old]);setSkillTask('');setNotice('Skill draft created. Review it and approve it before use.');}
   catch(e){setError(e instanceof Error?e.message:'Could not generate skill draft.');}
   finally{setSkillBusy(false);}
  };
@@ -60,7 +60,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   if(!agentName.trim()||!agentRole.trim()||!instructions.trim())return setError('Complete the agent name, role and instructions.');
   if(!selectedModel)return setError('Select a model in Models & providers first.');
   setBusyId('create');setError('');setNotice('');
-  try{const r=await fetch(API+'/api/agents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:agentName,role:agentRole,instructions,provider:agentProvider,model:agentModel})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not create agent.');setAgents(a=>[...a,data]);setAgentName('');setAgentRole('');setInstructions('');setNotice('Agent created and ready to work.');}
+  try{const r=await fetch(API+'/api/agents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:agentName,role:agentRole,instructions,provider:agentProvider,model:agentModel})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not create agent.');setAgents(a=>[...a,data]);setAgentName('');setAgentRole('');setInstructions('');setSelectedSkillIds([]);setNotice('Agent created and ready to work.');}
   catch(e){setError(e instanceof Error?e.message:'Could not create agent.');}
   finally{setBusyId('');}
  };
@@ -97,6 +97,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
     <label>Agent name<input value={agentName} onChange={e=>setAgentName(e.target.value)} placeholder="e.g. Research analyst"/></label>
     <label>Specialist role<input value={agentRole} onChange={e=>setAgentRole(e.target.value)} placeholder="e.g. Research and fact checking"/></label>
     <label>Instructions<textarea value={instructions} onChange={e=>setInstructions(e.target.value)} rows={5} placeholder="Describe the agent's responsibilities, approach and boundaries…"/></label>
+    <div className="skill-assignment"><b>Approved skills</b>{skills.filter(skill=>skill.status==='active').length?skills.filter(skill=>skill.status==='active').map(skill=><label key={skill.id}><input type="checkbox" checked={selectedSkillIds.includes(skill.id)} onChange={e=>setSelectedSkillIds(ids=>e.target.checked?[...ids,skill.id]:ids.filter(id=>id!==skill.id))}/><span>{skill.name}</span></label>):<small>Approve a skill below to make it available here.</small>}</div>
     <div className="builder-model">Model assignment <b>{selectedModel?selectedModel.replace('::',' / '):'Select a model first'}</b></div>
     <button className="hero-button" onClick={()=>void createAgent()} disabled={busyId==='create'}><Plus size={16}/>{busyId==='create'?'Creating…':'Create agent'}</button>
    </div>
