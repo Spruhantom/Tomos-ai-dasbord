@@ -554,7 +554,14 @@ async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -
     async def event_stream():
         queue: asyncio.Queue = asyncio.Queue()
 
+        active_node: dict | None = None
+
         async def publish(event: dict) -> None:
+            nonlocal active_node
+            if event.get("event") == "node_started":
+                active_node = {"node_id": event["node_id"], "type": event["type"], "title": event["title"]}
+            elif event.get("event") == "node_completed":
+                active_node = None
             await queue.put(event)
 
         async def execute() -> None:
@@ -574,8 +581,12 @@ async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -
                     "run": run_record,
                 })
             except HTTPException as exc:
+                if active_node is not None:
+                    await queue.put({"event": "node_failed", **active_node, "message": str(exc.detail)})
                 await queue.put({"event": "error", "message": str(exc.detail), "status_code": exc.status_code})
             except Exception:
+                if active_node is not None:
+                    await queue.put({"event": "node_failed", **active_node, "message": "This step failed unexpectedly."})
                 await queue.put({"event": "error", "message": "Workflow execution failed unexpectedly.", "status_code": 500})
             finally:
                 await queue.put(None)
