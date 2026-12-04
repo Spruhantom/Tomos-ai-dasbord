@@ -45,3 +45,43 @@
 .trace-output p{font-size:9px;line-height:1.6;color:#aebbd2;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;margin:8px 0 0;padding:10px;background:#0b1321;border-radius:8px}
 .trace-pending{display:flex;align-items:center;gap:9px;padding:12px 0 2px;border-top:1px solid var(--line);font-size:9px;color:#8e9bb4}
 .trace-pulse{width:7px;height:7px;border-radius:50%;background:#9aabff;box-shadow:0 0 0 5px #9aabff22;animation:pulse 1.2s infinite}
+
+/* Live workflow execution map */
+.workflow-graph{margin:0 0 20px;padding:16px;border:1px solid #8298df24;border-radius:13px;background:linear-gradient(145deg,#101a2b,#0c1422)}
+.workflow-graph-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.workflow-graph-heading b,.workflow-graph-heading small{display:block}
+.workflow-graph-heading b{font-size:11px;color:#e0e9fc}
+.workflow-graph-heading small{font-size:9px;color:#8796b1;margin-top:4px}
+.workflow-graph-heading>span{font-size:8px;letter-spacing:.7px;color:#9eb2ff}
+.workflow-graph-list{max-width:660px;margin:0 auto}
+.graph-node-wrap{position:relative}
+.graph-node{display:flex;align-items:center;gap:11px;min-height:54px;padding:10px 13px;border:1px solid #7788a522;border-radius:11px;background:#111d30;transition:border-color .2s,background .2s,box-shadow .2s}
+.graph-node-symbol{width:30px;height:30px;display:grid;place-items:center;flex:none;border-radius:9px;background:#8299e51a;color:#aebfff}
+.graph-node-copy{flex:1;min-width:0}
+.graph-node-copy b,.graph-node-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.graph-node-copy b{font-size:10px;color:#dce6fa}
+.graph-node-copy small{font-size:8px;letter-spacing:.6px;color:#8493af;margin-top:4px}
+.graph-node-state{display:grid;place-items:center;min-width:26px;height:26px;border-radius:8px;background:#8299e510;color:#8998b5;font-size:9px}
+.graph-completed{border-color:#55c99a55;background:#10251f}
+.graph-completed .graph-node-symbol,.graph-completed .graph-node-state{color:#7cdeb5;background:#5bd39c18}
+.graph-running{border-color:#91a7ff;background:#19233b;box-shadow:0 0 0 3px #91a7ff18,0 0 24px #819bff20}
+.graph-running .graph-node-symbol,.graph-running .graph-node-state{color:#c2ceff;background:#8299e52c}
+.graph-running .graph-node-state svg{animation:graph-spin 1.6s linear infinite}
+.graph-edge{height:27px;position:relative;display:flex;justify-content:center;align-items:center}
+.graph-edge:before{content:"";height:100%;width:1px;background:#53617c}
+.graph-edge span{position:absolute;width:6px;height:6px;border-radius:50%;background:#647493}
+.graph-edge.edge-complete:before{background:#55c99a}
+.graph-edge.edge-complete span{background:#77deb5;box-shadow:0 0 9px #77deb588}
+.graph-edge.edge-running:before{background:linear-gradient(#91a7ff 50%,#53617c 50%)}
+.graph-edge.edge-running span{background:#b9c7ff;box-shadow:0 0 0 4px #91a7ff25;animation:graph-pulse 1s infinite}
+.graph-branch-routes{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:9px 0 5px 41px}
+.graph-route{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid #65718a33;border-radius:8px;background:#0c1525;color:#9ba9c1;min-width:0}
+.graph-route b{font-size:8px;letter-spacing:.6px}
+.graph-route span{font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.graph-route.true-route b{color:#7fdbb5}
+.graph-route.false-route b{color:#efba83}
+.graph-route.selected{border-color:#a4b5ff88;background:#202d49;box-shadow:0 0 13px #9aaeff16}
+.graph-empty{font-size:9px;color:#8796b1;margin:0}
+@keyframes graph-pulse{50%{box-shadow:0 0 0 7px #91a7ff08;opacity:.65}}
+@keyframes graph-spin{to{transform:rotate(360deg)}}
+@media(max-width:560px){.workflow-graph{padding:12px}.graph-branch-routes{margin-left:12px}.graph-node{padding:9px}.graph-node-copy b{font-size:9px}}
