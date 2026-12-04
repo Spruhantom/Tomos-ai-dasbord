@@ -88,3 +88,17 @@
 
 .graph-failed{border-color:#e8797955;background:#2a171d}
 .graph-failed .graph-node-symbol,.graph-failed .graph-node-state{color:#ff9b9b;background:#e879791c}
+
+/* Direct manipulation in the workflow map */
+.graph-node-wrap{cursor:grab;outline:none}
+.graph-node-wrap:active{cursor:grabbing}
+.graph-node-wrap.graph-dragging{opacity:.42}
+.graph-node-wrap[draggable=true]:hover>.graph-node{border-color:#a5b7ff66}
+.graph-drag-handle{display:grid;place-items:center;flex:none;width:20px;color:#7183a5;cursor:grab}
+.graph-node-wrap:focus-visible>.graph-node{outline:2px solid #9eafff;outline-offset:3px}
+.graph-branch-routes{align-items:stretch}
+.graph-route{display:grid;grid-template-columns:1fr;gap:5px;cursor:default}
+.graph-route select{width:100%;min-width:0;padding:6px 7px;border:1px solid #65718a55;border-radius:6px;background:#101a2b;color:#d4def4;font:inherit;font-size:9px}
+.graph-route select:focus{outline:1px solid #9eafff;border-color:#9eafff}
+.graph-route.selected select{border-color:#a4b5ff88}
+@media(max-width:560px){.graph-drag-handle{width:16px}.graph-branch-routes{grid-template-columns:1fr}}
