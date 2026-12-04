@@ -3,7 +3,7 @@ import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch,
 
 type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string; skill_ids?: string[] };
 type Node = { id: string; type: 'prompt' | 'agent' | 'output'; title: string; prompt: string; agent_id: string };
-type RunRecord = { id: string; name: string; status: string; result: string; at: string };
+type RunRecord = { id: string; workflow_id?: string; name: string; status: string; result: string; at: string };\ntype SavedWorkflow = { id: string; name: string; input: string; nodes: Node[]; created_at: string; updated_at: string };
 type Skill = { id: string; name: string; description: string; instructions: string; status: 'pending' | 'active' };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const defaults: Node[] = [
@@ -27,7 +27,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const [instructions,setInstructions]=useState('');
  const [task,setTask]=useState<Record<string,string>>({});
  const [agentResults,setAgentResults]=useState<Record<string,string>>({});
- const [nodes,setNodes]=useState<Node[]>(()=>{try{return JSON.parse(localStorage.getItem('tomos-workflow-nodes')||'null')||defaults;}catch{return defaults;}});
+ const [nodes,setNodes]=useState<Node[]>(()=>{try{return JSON.parse(localStorage.getItem('tomos-workflow-nodes')||'null')||defaults;}catch{return defaults;}});\n const [workflowId,setWorkflowId]=useState(()=>localStorage.getItem('tomos-workflow-id')||('workflow-'+Date.now()+'-'+Math.random().toString(36).slice(2,7)));\n const [workspaceReady,setWorkspaceReady]=useState(false);\n const [savedWorkflows,setSavedWorkflows]=useState<SavedWorkflow[]>([]);
  const [workflowInput,setWorkflowInput]=useState('');
  const [workflowName,setWorkflowName]=useState('My first workflow');
  const [workflowResult,setWorkflowResult]=useState('');
@@ -55,9 +55,36 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   try{const agentId=pendingSkillAgents[id];const r=await fetch(API+'/api/skills/'+id+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(agentId?{agent_id:agentId}:{})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not approve skill.');setSkills(old=>old.map(skill=>skill.id===id?data:skill));if(agentId){setAgents(old=>old.map(agent=>agent.id===agentId?{...agent,skill_ids:[...(agent.skill_ids||[]),id]}:agent));setPendingSkillAgents(old=>{const next={...old};delete next[id];return next;});}setNotice(agentId?'Skill approved and assigned to the requesting agent.':'Skill approved. It is now available for agent assignment.');}
   catch(e){setError(e instanceof Error?e.message:'Could not approve skill.');}
  };
- useEffect(()=>{void loadAgents();void loadSkills();},[]);
+ const loadWorkflowWorkspace=async()=>{
+  try{
+   const [workflowResponse,runResponse]=await Promise.all([fetch(API+'/api/workspace/workflows'),fetch(API+'/api/workspace/workflows/runs?limit=20')]);
+   if(!workflowResponse.ok||!runResponse.ok)throw new Error('Could not load saved workflows.');
+   const workflowData=await workflowResponse.json();const runData=await runResponse.json();
+   const saved:SavedWorkflow[]=workflowData.workflows||[];setSavedWorkflows(saved);setRuns(runData.runs||[]);
+   if(saved.length){const active=saved[0];setWorkflowId(active.id);setWorkflowName(active.name);setWorkflowInput(active.input||'');setNodes(active.nodes||defaults);}
+  }catch(e){setError(e instanceof Error?e.message:'Could not load saved workflows.');}
+  finally{setWorkspaceReady(true);}
+ };
+ const selectWorkflow=(id:string)=>{
+  const selected=savedWorkflows.find(item=>item.id===id);if(!selected)return;
+  setWorkflowId(selected.id);setWorkflowName(selected.name);setWorkflowInput(selected.input||'');setNodes(selected.nodes||defaults);setWorkflowResult('');
+  void fetch(API+'/api/workspace/workflows/runs?workflow_id='+encodeURIComponent(selected.id)+'&limit=20').then(r=>r.json()).then(data=>setRuns(data.runs||[])).catch(()=>setError('Could not load workflow run history.'));
+ };
+ useEffect(()=>{void loadAgents();void loadSkills();void loadWorkflowWorkspace();},[]);
  useEffect(()=>{localStorage.setItem('tomos-workflow-nodes',JSON.stringify(nodes));},[nodes]);
  useEffect(()=>{localStorage.setItem('tomos-workflow-runs',JSON.stringify(runs.slice(0,20)));},[runs]);
+ useEffect(()=>{localStorage.setItem('tomos-workflow-id',workflowId);},[workflowId]);
+ useEffect(()=>{
+  if(!workspaceReady||mode!=='workflows')return;
+  const timeout=window.setTimeout(async()=>{
+   try{
+    const response=await fetch(API+'/api/workspace/workflows',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:workflowId,name:workflowName,input:workflowInput,nodes})});
+    const data=await response.json();if(!response.ok)throw new Error(data.detail||'Could not save workflow.');
+    setSavedWorkflows(current=>[data.workflow,...current.filter(item=>item.id!==data.workflow.id)]);
+   }catch(e){setError(e instanceof Error?e.message:'Could not save workflow.');}
+  },500);
+  return ()=>window.clearTimeout(timeout);
+ },[workspaceReady,mode,workflowId,workflowName,workflowInput,nodes]);
  const createAgent=async()=>{
   if(!agentName.trim()||!agentRole.trim()||!instructions.trim())return setError('Complete the agent name, role and instructions.');
   if(!selectedModel)return setError('Select a model in Models & providers first.');
@@ -92,10 +119,10 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   if(nodes.some(n=>n.type==='agent'&&!n.agent_id))return setError('Choose an agent for every agent step.');
   setBusyId('workflow');setError('');setWorkflowResult('');
   try{
-   const r=await fetch(API+'/api/workflows/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:workflowName,input:workflowInput,nodes})});
+   const r=await fetch(API+'/api/workspace/workflows/'+encodeURIComponent(workflowId)+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:workflowName,input:workflowInput,nodes})});
    const data=await r.json();if(!r.ok)throw new Error(data.detail||'Workflow execution failed.');
    const result=String(data.result||'Workflow completed with no text output.');setWorkflowResult(result);
-   setRuns(old=>[{id:makeId(),name:workflowName,status:data.status,result,at:new Date().toLocaleString('en-GB')},...old].slice(0,20));
+   setRuns(old=>[data.run||{id:makeId(),workflow_id:workflowId,name:workflowName,status:data.status,result,at:new Date().toLocaleString('en-GB')},...old].slice(0,20));
   }catch(e){setError(e instanceof Error?e.message:'Workflow execution failed.');}
   finally{setBusyId('');}
  };
@@ -128,7 +155,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  </section>;
  return <section className="builder-layout">
   <div className="builder-intro"><div><div className="eyebrow"><Workflow size={14}/> VISUAL AUTOMATION STUDIO</div><h2>Connect the steps.</h2><p>Build a linear workflow from prompts, specialist agents and output steps.</p></div><span className="builder-count">{nodes.length} STEPS</span></div>
-  <div className="workflow-toolbar panel"><label>Workflow name<input value={workflowName} onChange={e=>setWorkflowName(e.target.value)}/></label><label className="workflow-input-label">Starting task<input value={workflowInput} onChange={e=>setWorkflowInput(e.target.value)} placeholder="What should this workflow accomplish?"/></label><button className="hero-button run-workflow" onClick={()=>void runWorkflow()} disabled={busyId==='workflow'}><CirclePlay size={16}/>{busyId==='workflow'?'Running workflow…':'Run workflow'}</button></div>
+  <div className="workflow-toolbar panel">{savedWorkflows.length>0&&<label>Saved workflow<select value={workflowId} onChange={e=>selectWorkflow(e.target.value)}>{savedWorkflows.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}<label>Workflow name<input value={workflowName} onChange={e=>setWorkflowName(e.target.value)}/></label><label className="workflow-input-label">Starting task<input value={workflowInput} onChange={e=>setWorkflowInput(e.target.value)} placeholder="What should this workflow accomplish?"/></label><button className="hero-button run-workflow" onClick={()=>void runWorkflow()} disabled={busyId==='workflow'}><CirclePlay size={16}/>{busyId==='workflow'?'Running workflow…':'Run workflow'}</button></div>
   <div className="workflow-builder panel"><div className="workflow-canvas-head"><div><h3><GitBranch size={17}/> Workflow canvas</h3><p>Arrange steps in the order they should run</p></div><div className="add-node-control"><select value={newType} onChange={e=>setNewType(e.target.value as Node['type'])}><option value="prompt">Prompt step</option><option value="agent">Agent step</option><option value="output">Output step</option></select><button className="subtle-button" onClick={addNode}><Plus size={14}/> Add step</button></div></div>
    <div className="workflow-nodes">{nodes.map((node,index)=><div className={draggedIndex===index?'workflow-node-wrap is-dragging':'workflow-node-wrap'} key={node.id} draggable onDragStart={event=>{setDraggedIndex(index);event.dataTransfer.effectAllowed='move';}} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();if(draggedIndex!==null&&draggedIndex!==index){setNodes(current=>{const copy=[...current];const [moved]=copy.splice(draggedIndex,1);copy.splice(index,0,moved);return copy;});}setDraggedIndex(null);}} onDragEnd={()=>setDraggedIndex(null)}><article className={'workflow-node node-'+node.type}><div className="workflow-node-top"><span className="node-type-icon">{node.type==='prompt'?<Sparkles size={17}/>:node.type==='agent'?<Bot size={17}/>:<Save size={17}/>}</span><div className="node-heading"><small>STEP {String(index+1).padStart(2,'0')} · {node.type.toUpperCase()}</small><input value={node.title} onChange={e=>updateNode(node.id,{title:e.target.value})}/></div><div className="node-controls"><button onClick={()=>moveNode(index,-1)} disabled={index===0} title="Move up"><ArrowUp size={14}/></button><button onClick={()=>moveNode(index,1)} disabled={index===nodes.length-1} title="Move down"><ArrowDown size={14}/></button><button onClick={()=>setNodes(n=>n.filter(x=>x.id!==node.id))} title="Remove step"><X size={14}/></button></div></div>
     {node.type==='prompt'&&<textarea rows={3} value={node.prompt} onChange={e=>updateNode(node.id,{prompt:e.target.value})} placeholder="Instructions added to the workflow context…"/>}
@@ -139,9 +166,9 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   </div>
   {error&&<div className="builder-error">{error}</div>}
   {workflowResult&&<div className="panel workflow-result"><div className="workflow-result-title"><Check size={17}/><div><b>Workflow completed</b><small>{workflowName}</small></div></div><p>{workflowResult}</p></div>}
-  <div className="panel run-history"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>Run history</h3><p>Recent executions saved in this browser</p></div></div><span className="beta-tag">{runs.length} RUNS</span></div>
+  <div className="panel run-history"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>Run history</h3><p>Recent executions stored by the shared backend</p></div></div><span className="beta-tag">{runs.length} RUNS</span></div>
    {!runs.length?<p className="builder-muted">Your workflow runs will appear here.</p>:runs.map(run=><div className="run-history-row" key={run.id}><div><b>{run.name}</b><small>{run.at}</small></div><span className="run-complete"><Check size={13}/>{run.status}</span><p>{run.result}</p></div>)}
   </div>
-  <p className="builder-footnote">Workflows run sequentially on the backend. Definitions and run history are currently saved in this browser; durable shared storage and branching are planned next.</p>
+  <p className="builder-footnote">Workflow definitions and execution history are saved in the backend SQLite workspace and are available to connected web and desktop clients. Branching and conditional nodes are planned next.</p>
  </section>;
 }
