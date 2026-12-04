@@ -3,7 +3,8 @@ import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch,
 
 type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string; skill_ids?: string[] };
 type Node = { id: string; type: 'prompt' | 'agent' | 'output'; title: string; prompt: string; agent_id: string };
-type RunRecord = { id: string; workflow_id?: string; name: string; status: string; result: string; at: string };\ntype SavedWorkflow = { id: string; name: string; input: string; nodes: Node[]; created_at: string; updated_at: string };
+type RunRecord = { id: string; workflow_id?: string; name: string; status: string; result: string; at: string };
+type SavedWorkflow = { id: string; name: string; input: string; nodes: Node[]; created_at: string; updated_at: string };
 type Skill = { id: string; name: string; description: string; instructions: string; status: 'pending' | 'active' };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const defaults: Node[] = [
@@ -27,7 +28,10 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const [instructions,setInstructions]=useState('');
  const [task,setTask]=useState<Record<string,string>>({});
  const [agentResults,setAgentResults]=useState<Record<string,string>>({});
- const [nodes,setNodes]=useState<Node[]>(()=>{try{return JSON.parse(localStorage.getItem('tomos-workflow-nodes')||'null')||defaults;}catch{return defaults;}});\n const [workflowId,setWorkflowId]=useState(()=>localStorage.getItem('tomos-workflow-id')||('workflow-'+Date.now()+'-'+Math.random().toString(36).slice(2,7)));\n const [workspaceReady,setWorkspaceReady]=useState(false);\n const [savedWorkflows,setSavedWorkflows]=useState<SavedWorkflow[]>([]);
+ const [nodes,setNodes]=useState<Node[]>(()=>{try{return JSON.parse(localStorage.getItem('tomos-workflow-nodes')||'null')||defaults;}catch{return defaults;}});
+ const [workflowId,setWorkflowId]=useState(()=>localStorage.getItem('tomos-workflow-id')||('workflow-'+Date.now()+'-'+Math.random().toString(36).slice(2,7)));
+ const [workspaceReady,setWorkspaceReady]=useState(false);
+ const [savedWorkflows,setSavedWorkflows]=useState<SavedWorkflow[]>([]);
  const [workflowInput,setWorkflowInput]=useState('');
  const [workflowName,setWorkflowName]=useState('My first workflow');
  const [workflowResult,setWorkflowResult]=useState('');
