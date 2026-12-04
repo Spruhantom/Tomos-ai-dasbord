@@ -85,3 +85,6 @@
 @keyframes graph-pulse{50%{box-shadow:0 0 0 7px #91a7ff08;opacity:.65}}
 @keyframes graph-spin{to{transform:rotate(360deg)}}
 @media(max-width:560px){.workflow-graph{padding:12px}.graph-branch-routes{margin-left:12px}.graph-node{padding:9px}.graph-node-copy b{font-size:9px}}
+
+.graph-failed{border-color:#e8797955;background:#2a171d}
+.graph-failed .graph-node-symbol,.graph-failed .graph-node-state{color:#ff9b9b;background:#e879791c}
