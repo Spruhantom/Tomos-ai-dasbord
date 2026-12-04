@@ -151,10 +151,13 @@ class AgentRunRequest(BaseModel):
 
 class WorkflowNode(BaseModel):
     id: str = Field(min_length=1, max_length=80)
-    type: Literal["prompt", "agent", "output"]
+    type: Literal["prompt", "agent", "output", "branch"]
     title: str = Field(min_length=1, max_length=120)
     prompt: str = Field(default="", max_length=12000)
     agent_id: str | None = None
+    condition: str = Field(default="", max_length=500)
+    true_next: str | None = Field(default=None, max_length=80)
+    false_next: str | None = Field(default=None, max_length=80)
 
 
 class WorkflowRunRequest(BaseModel):
@@ -217,13 +220,34 @@ async def run_agent(agent_id: str, request: AgentRunRequest) -> dict:
 
 @app.post("/api/workflows/run")
 async def run_workflow(request: WorkflowRunRequest) -> dict:
-    """Run a safe, linear workflow of prompt, agent and output nodes."""
+    """Run a bounded workflow with prompt, agent, output and conditional branch nodes."""
     ids = [node.id for node in request.nodes]
     if len(ids) != len(set(ids)):
         raise HTTPException(status_code=422, detail="Workflow node IDs must be unique.")
+    node_map = {node.id: node for node in request.nodes}
+    positions = {node.id: index for index, node in enumerate(request.nodes)}
+    for node in request.nodes:
+        if node.type == "branch":
+            if not node.condition.strip():
+                raise HTTPException(status_code=422, detail=f"Branch node '{node.title}' needs a condition.")
+            for target in (node.true_next, node.false_next):
+                if target is not None and target not in node_map:
+                    raise HTTPException(status_code=422, detail=f"Branch node '{node.title}' points to an unknown step.")
     current_input = request.input
     results = []
-    for node in request.nodes:
+    visited: set[str] = set()
+    current_id: str | None = request.nodes[0].id
+    while current_id is not None:
+        if current_id in visited:
+            raise HTTPException(status_code=422, detail=f"Workflow contains a cycle at step '{current_id}'.")
+        if len(visited) >= len(request.nodes):
+            raise HTTPException(status_code=422, detail="Workflow exceeded its step execution limit.")
+        visited.add(current_id)
+        node = node_map[current_id]
+        next_id = (
+            request.nodes[positions[current_id] + 1].id
+            if positions[current_id] + 1 < len(request.nodes) else None
+        )
         if node.type == "prompt":
             if not node.prompt.strip():
                 raise HTTPException(status_code=422, detail=f"Prompt node '{node.title}' is empty.")
@@ -247,10 +271,19 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
             choices = response.get("choices", [])
             current_input = choices[0].get("message", {}).get("content", "") if choices else ""
             results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
+        elif node.type == "branch":
+            matched = node.condition.casefold() in current_input.casefold()
+            selected = node.true_next if matched else node.false_next
+            results.append({
+                "node_id": node.id, "type": node.type, "status": "completed",
+                "output": current_input, "condition": node.condition,
+                "matched": matched, "selected_next": selected or next_id,
+            })
+            next_id = selected or next_id
         else:
             results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
+        current_id = next_id
     return {"workflow": request.name, "status": "completed", "result": current_input, "nodes": results}
-
 
 class AgentPrepareRequest(BaseModel):
     task: str = Field(min_length=10, max_length=20000)
