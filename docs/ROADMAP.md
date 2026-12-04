@@ -30,7 +30,7 @@
 - [x] Browser-local workflow definitions and run history
 - [x] Drag-and-drop reordering on the linear workflow canvas
 - [ ] Branching and conditional nodes
-- [ ] Persistent shared agent/workflow storage
+- [x] Persistent SQLite storage for agent profiles\n- [ ] Persistent shared workflow definitions and run history
 - [x] Persistent SQLite registry for reusable instruction-only agent skills
 - [x] AI-generated skill draft endpoint for missing capabilities, pending explicit approval
 - [ ] Skill validation pipeline: schema checks, tests, sandboxed dry runs and security review
