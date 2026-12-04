@@ -123,3 +123,115 @@ async def lm_studio_chat(request: ChatRequest) -> dict:
         )
     except LMStudioError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+# Workspace automation and agent APIs. These stores are process-local in this first
+# iteration; clients should retain their own definitions until persistent storage lands.
+from uuid import uuid4
+
+
+class AgentCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    role: str = Field(min_length=1, max_length=160)
+    instructions: str = Field(min_length=1, max_length=12000)
+    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    model: str = Field(min_length=1, max_length=256)
+
+
+class AgentRunRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=20000)
+
+
+class WorkflowNode(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+    type: Literal["prompt", "agent", "output"]
+    title: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(default="", max_length=12000)
+    agent_id: str | None = None
+
+
+class WorkflowRunRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    model: str = Field(min_length=1, max_length=256)
+    nodes: list[WorkflowNode] = Field(min_length=1, max_length=30)
+    input: str = Field(default="", max_length=20000)
+
+
+_agents: dict[str, dict] = {}
+
+
+@app.get("/api/agents")
+async def list_agents() -> dict:
+    return {"agents": list(_agents.values())}
+
+
+@app.post("/api/agents", status_code=201)
+async def create_agent(agent: AgentCreate) -> dict:
+    agent_id = str(uuid4())
+    record = {"id": agent_id, **agent.model_dump()}
+    _agents[agent_id] = record
+    return record
+
+
+@app.delete("/api/agents/{agent_id}")
+async def delete_agent(agent_id: str) -> dict:
+    if _agents.pop(agent_id, None) is None:
+        raise HTTPException(status_code=404, detail="Agent not found.")
+    return {"deleted": True, "id": agent_id}
+
+
+@app.post("/api/agents/{agent_id}/run")
+async def run_agent(agent_id: str, request: AgentRunRequest) -> dict:
+    agent = _agents.get(agent_id)
+    if agent is None:
+        raise HTTPException(status_code=404, detail="Agent not found.")
+    try:
+        result = await get_provider(agent["provider"]).chat_completion(
+            model=agent["model"],
+            messages=[
+                {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}"},
+                {"role": "user", "content": request.task},
+            ],
+        )
+    except (ProviderError, LMStudioError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    choices = result.get("choices", [])
+    content = choices[0].get("message", {}).get("content", "") if choices else ""
+    return {"agent_id": agent_id, "agent_name": agent["name"], "result": content, "usage": result.get("usage")}
+
+
+@app.post("/api/workflows/run")
+async def run_workflow(request: WorkflowRunRequest) -> dict:
+    """Run a safe, linear workflow of prompt, agent and output nodes."""
+    ids = [node.id for node in request.nodes]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(status_code=422, detail="Workflow node IDs must be unique.")
+    current_input = request.input
+    results = []
+    for node in request.nodes:
+        if node.type == "prompt":
+            if not node.prompt.strip():
+                raise HTTPException(status_code=422, detail=f"Prompt node '{node.title}' is empty.")
+            current_input = (current_input + "\\n\\n" + node.prompt).strip()
+            results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
+        elif node.type == "agent":
+            agent = _agents.get(node.agent_id or "")
+            if agent is None:
+                raise HTTPException(status_code=422, detail=f"Agent for node '{node.title}' was not found.")
+            try:
+                response = await get_provider(request.provider).chat_completion(
+                    model=request.model,
+                    messages=[
+                        {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}"},
+                        {"role": "user", "content": current_input or "Complete your assigned task."},
+                    ],
+                )
+            except (ProviderError, LMStudioError) as exc:
+                raise HTTPException(status_code=502, detail=f"Node '{node.title}' failed: {exc}") from exc
+            choices = response.get("choices", [])
+            current_input = choices[0].get("message", {}).get("content", "") if choices else ""
+            results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
+        else:
+            results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
+    return {"workflow": request.name, "status": "completed", "result": current_input, "nodes": results}
