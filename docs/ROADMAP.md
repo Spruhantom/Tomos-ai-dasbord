@@ -31,9 +31,23 @@
 - [x] Drag-and-drop reordering on the linear workflow canvas
 - [ ] Branching and conditional nodes
 - [ ] Persistent shared agent/workflow storage
+- [ ] Agent skill registry with reusable, versioned skills
+- [ ] AI-generated skill creation when an agent lacks a required capability
+- [ ] Skill validation pipeline: schema checks, tests, sandboxed dry runs and security review
+- [ ] User approval before enabling newly generated skills or granting external/tool permissions
 - [ ] Agent permission scopes, tool access and multi-agent handoffs
 
-## Milestone 5 — Desktop and release
+## Milestone 5 — Self-extending agent skills
+- [ ] Detect when an assigned task needs a skill that is not present in the approved skill registry
+- [ ] Ask the selected AI model to draft a skill specification and implementation from the task requirements
+- [ ] Validate generated skills against a defined schema, required tests and policy/security checks
+- [ ] Run generated skills in an isolated, least-privilege sandbox with resource limits
+- [ ] Show the proposed skill, permissions, test results and intended effects for user review
+- [ ] Require explicit approval before saving, activating or allowing a generated skill to access tools/data
+- [ ] Store approved skills with versions, provenance, audit history, rollback and disable controls
+- [ ] Reuse approved skills across agents; do not silently rewrite or self-grant permissions to existing skills
+
+## Milestone 6 — Desktop and release
 - [ ] Tauri Linux application
 - [ ] Packaging and installer
 - [ ] CI builds, tests and release artifacts
