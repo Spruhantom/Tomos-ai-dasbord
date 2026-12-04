@@ -293,9 +293,13 @@ async def prepare_agent_task(agent_id: str, request: AgentPrepareRequest) -> dic
             raise ValueError("Assessment must contain status, skill_id and reason.")
         if decision["status"] not in {"ready", "use_skill", "missing_skill"}:
             raise ValueError("Unknown assessment status.")
-        if not isinstance(decision["reason"], str) or len(decision["reason"]) > 1000:
-            raise ValueError("Assessment reason must be a short string.")
+        if not isinstance(decision["reason"], str) or not decision["reason"].strip() or len(decision["reason"]) > 1000:
+            raise ValueError("Assessment reason must be a non-empty short string.")
+        if decision["status"] in {"ready", "missing_skill"} and decision["skill_id"] is not None:
+            raise ValueError("skill_id must be null unless status is use_skill.")
         if decision["status"] == "use_skill":
+            if not isinstance(decision["skill_id"], str) or not decision["skill_id"]:
+                raise ValueError("use_skill requires a valid skill_id.")
             chosen = _skill_registry.get_active(decision["skill_id"])
             if chosen is None:
                 raise ValueError("Assessment selected a skill that is not active.")
