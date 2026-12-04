@@ -27,9 +27,10 @@ def test_agent_prepare_returns_ready_when_no_skill_is_needed(tmp_path, monkeypat
         "skill_ids": [],
     }
     main._agents[agent["id"]] = agent
-    monkeypatch.setattr(main, "get_provider", lambda _name: FakeProvider([
+    provider = FakeProvider([
         json.dumps({"status": "ready", "skill_id": None, "reason": "The task fits the agent's existing role."})
-    ]))
+    ])
+    monkeypatch.setattr(main, "get_provider", lambda _name: provider)
 
     response = TestClient(main.app).post(
         "/api/agents/agent-ready/prepare",
@@ -52,14 +53,15 @@ def test_agent_prepare_creates_pending_draft_for_missing_skill(tmp_path, monkeyp
         "skill_ids": [],
     }
     main._agents[agent["id"]] = agent
-    monkeypatch.setattr(main, "get_provider", lambda _name: FakeProvider([
+    provider = FakeProvider([
         json.dumps({"status": "missing_skill", "skill_id": None, "reason": "The task needs spreadsheet formula auditing."}),
         json.dumps({
             "name": "Spreadsheet formula auditor",
             "description": "Reviews spreadsheet formulas for errors and consistency.",
             "instructions": "Inspect formulas, trace references and explain potential errors.",
         }),
-    ]))
+    ])
+    monkeypatch.setattr(main, "get_provider", lambda _name: provider)
 
     response = TestClient(main.app).post(
         "/api/agents/agent-specialist/prepare",
