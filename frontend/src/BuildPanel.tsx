@@ -1,0 +1,113 @@
+import { useEffect, useState } from 'react';
+import { Activity, ArrowDown, ArrowUp, Bot, Check, CirclePlay, GitBranch, Plus, Save, Sparkles, Trash2, Workflow, X } from 'lucide-react';
+
+type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string };
+type Node = { id: string; type: 'prompt' | 'agent' | 'output'; title: string; prompt: string; agent_id: string };
+type RunRecord = { id: string; name: string; status: string; result: string; at: string };
+const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const defaults: Node[] = [
+ { id:'step-1',type:'prompt',title:'Prepare the task',prompt:'Understand the request and identify the key requirements.',agent_id:'' },
+ { id:'step-2',type:'agent',title:'Specialist agent',prompt:'',agent_id:'' },
+ { id:'step-3',type:'output',title:'Final result',prompt:'',agent_id:'' },
+];
+const makeId=()=>`node-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
+export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' | 'agents'; selectedModel: string }) {
+ const [agents,setAgents]=useState<Agent[]>([]);
+ const [loading,setLoading]=useState(false);
+ const [error,setError]=useState('');
+ const [notice,setNotice]=useState('');
+ const [agentName,setAgentName]=useState('');
+ const [agentRole,setAgentRole]=useState('');
+ const [instructions,setInstructions]=useState('');
+ const [task,setTask]=useState<Record<string,string>>({});
+ const [agentResults,setAgentResults]=useState<Record<string,string>>({});
+ const [nodes,setNodes]=useState<Node[]>(()=>{try{return JSON.parse(localStorage.getItem('tomos-workflow-nodes')||'null')||defaults;}catch{return defaults;}});
+ const [workflowInput,setWorkflowInput]=useState('');
+ const [workflowName,setWorkflowName]=useState('My first workflow');
+ const [workflowResult,setWorkflowResult]=useState('');
+ const [runs,setRuns]=useState<RunRecord[]>(()=>{try{return JSON.parse(localStorage.getItem('tomos-workflow-runs')||'[]');}catch{return [];}});
+ const [busyId,setBusyId]=useState('');
+ const [newType,setNewType]=useState<'prompt'|'agent'|'output'>('prompt');
+ const [agentProvider,agentModel]=selectedModel.includes('::')?selectedModel.split('::',2):['lm-studio',selectedModel];
+ const loadAgents=async()=>{
+  setLoading(true);setError('');
+  try{const r=await fetch(API+'/api/agents');if(!r.ok)throw new Error('Could not load agents.');const data=await r.json();setAgents(data.agents||[]);}
+  catch(e){setError(e instanceof Error?e.message:'Backend unavailable.');}
+  finally{setLoading(false);}
+ };
+ useEffect(()=>{void loadAgents();},[]);
+ useEffect(()=>{localStorage.setItem('tomos-workflow-nodes',JSON.stringify(nodes));},[nodes]);
+ useEffect(()=>{localStorage.setItem('tomos-workflow-runs',JSON.stringify(runs.slice(0,20)));},[runs]);
+ const createAgent=async()=>{
+  if(!agentName.trim()||!agentRole.trim()||!instructions.trim())return setError('Complete the agent name, role and instructions.');
+  if(!selectedModel)return setError('Select a model in Models & providers first.');
+  setBusyId('create');setError('');setNotice('');
+  try{const r=await fetch(API+'/api/agents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:agentName,role:agentRole,instructions,provider:agentProvider,model:agentModel})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not create agent.');setAgents(a=>[...a,data]);setAgentName('');setAgentRole('');setInstructions('');setNotice('Agent created and ready to work.');}
+  catch(e){setError(e instanceof Error?e.message:'Could not create agent.');}
+  finally{setBusyId('');}
+ };
+ const deleteAgent=async(id:string)=>{
+  try{const r=await fetch(API+'/api/agents/'+id,{method:'DELETE'});if(!r.ok)throw new Error('Could not delete agent.');setAgents(a=>a.filter(x=>x.id!==id));setNodes(n=>n.map(x=>x.agent_id===id?{...x,agent_id:''}:x));}
+  catch(e){setError(e instanceof Error?e.message:'Could not delete agent.');}
+ };
+ const runAgent=async(agent:Agent)=>{
+  if(!task[agent.id]?.trim())return setError('Enter a task for '+agent.name+'.');
+  setBusyId(agent.id);setError('');setNotice('');
+  try{const r=await fetch(API+'/api/agents/'+agent.id+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:task[agent.id]})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Agent run failed.');setAgentResults(x=>({...x,[agent.id]:data.result||'(No response text returned)'}));}
+  catch(e){setError(e instanceof Error?e.message:'Agent run failed.');}
+  finally{setBusyId('');}
+ };
+ const addNode=()=>setNodes(n=>[...n.slice(0,-1),{id:makeId(),type:newType,title:newType==='prompt'?'New prompt':newType==='agent'?'Run an agent':'Output',prompt:newType==='prompt'?'Add instructions for this step.':'',agent_id:''},...n.slice(-1)]);
+ const updateNode=(id:string,patch:Partial<Node>)=>setNodes(n=>n.map(x=>x.id===id?{...x,...patch}:x));
+ const moveNode=(index:number,delta:number)=>setNodes(n=>{const target=index+delta;if(target<0||target>=n.length)return n;const copy=[...n];[copy[index],copy[target]]=[copy[target],copy[index]];return copy;});
+ const runWorkflow=async()=>{
+  if(!selectedModel)return setError('Select a model in Models & providers first.');
+  if(!nodes.length)return setError('Add at least one workflow step.');
+  if(nodes.some(n=>n.type==='agent'&&!n.agent_id))return setError('Choose an agent for every agent step.');
+  const [provider,model]=selectedModel.includes('::')?selectedModel.split('::',2):['lm-studio',selectedModel];
+  setBusyId('workflow');setError('');setWorkflowResult('');
+  try{
+   const r=await fetch(API+'/api/workflows/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:workflowName,provider,model,input:workflowInput,nodes})});
+   const data=await r.json();if(!r.ok)throw new Error(data.detail||'Workflow execution failed.');
+   const result=String(data.result||'Workflow completed with no text output.');setWorkflowResult(result);
+   setRuns(old=>[{id:makeId(),name:workflowName,status:data.status,result,at:new Date().toLocaleString('en-GB')},...old].slice(0,20));
+  }catch(e){setError(e instanceof Error?e.message:'Workflow execution failed.');}
+  finally{setBusyId('');}
+ };
+ if(mode==='agents')return <section className="builder-layout">
+  <div className="builder-intro"><div><div className="eyebrow"><Bot size={14}/> YOUR SPECIALIST WORKFORCE</div><h2>Build your AI team.</h2><p>Create focused agents with their own role, instructions and selected model.</p></div><span className="builder-count">{agents.length} AGENTS</span></div>
+  <div className="builder-columns">
+   <div className="panel builder-form"><div className="panel-heading"><div><div className="panel-icon"><Plus size={18}/></div><div><h3>Create an agent</h3><p>Give your assistant a clear speciality</p></div></div></div>
+    <label>Agent name<input value={agentName} onChange={e=>setAgentName(e.target.value)} placeholder="e.g. Research analyst"/></label>
+    <label>Specialist role<input value={agentRole} onChange={e=>setAgentRole(e.target.value)} placeholder="e.g. Research and fact checking"/></label>
+    <label>Instructions<textarea value={instructions} onChange={e=>setInstructions(e.target.value)} rows={5} placeholder="Describe the agent's responsibilities, approach and boundaries…"/></label>
+    <div className="builder-model">Model assignment <b>{selectedModel?selectedModel.replace('::',' / '):'Select a model first'}</b></div>
+    <button className="hero-button" onClick={()=>void createAgent()} disabled={busyId==='create'}><Plus size={16}/>{busyId==='create'?'Creating…':'Create agent'}</button>
+   </div>
+   <div className="panel agent-list"><div className="panel-heading"><div><div className="panel-icon"><Boxes size={18}/></div><div><h3>Your agents</h3><p>Run a task with a specialist</p></div></div><button className="subtle-button" onClick={()=>void loadAgents()}><Activity size={14}/> Refresh</button></div>
+    {loading&&<p className="builder-muted">Loading agents…</p>}
+    {!loading&&!agents.length&&<div className="builder-empty"><Bot size={28}/><b>Your AI team starts here</b><p>Create your first agent to give it a dedicated role and instructions.</p></div>}
+    {agents.map(agent=><article className="agent-card" key={agent.id}><div className="agent-card-head"><div className="agent-avatar"><Bot size={18}/></div><div className="agent-card-title"><b>{agent.name}</b><small>{agent.role}</small></div><button className="danger-icon" onClick={()=>void deleteAgent(agent.id)} title="Delete agent"><Trash2 size={15}/></button></div><p className="agent-instructions">{agent.instructions}</p><div className="agent-model-line">{agent.provider} · {agent.model}</div><textarea rows={2} value={task[agent.id]||''} onChange={e=>setTask(t=>({...t,[agent.id]:e.target.value}))} placeholder="Give this agent a task…"/><button className="run-agent-button" onClick={()=>void runAgent(agent)} disabled={busyId===agent.id}><CirclePlay size={15}/>{busyId===agent.id?'Working…':'Run agent'}</button>{agentResults[agent.id]&&<div className="agent-output"><b>Latest result</b><p>{agentResults[agent.id]}</p></div>}</article>)}
+   </div>
+  </div>
+  {error&&<div className="builder-error">{error}</div>}{notice&&<div className="builder-success"><Check size={15}/>{notice}</div>}
+ </section>;
+ return <section className="builder-layout">
+  <div className="builder-intro"><div><div className="eyebrow"><Workflow size={14}/> VISUAL AUTOMATION STUDIO</div><h2>Connect the steps.</h2><p>Build a linear workflow from prompts, specialist agents and output steps.</p></div><span className="builder-count">{nodes.length} STEPS</span></div>
+  <div className="workflow-toolbar panel"><label>Workflow name<input value={workflowName} onChange={e=>setWorkflowName(e.target.value)}/></label><label className="workflow-input-label">Starting task<input value={workflowInput} onChange={e=>setWorkflowInput(e.target.value)} placeholder="What should this workflow accomplish?"/></label><button className="hero-button run-workflow" onClick={()=>void runWorkflow()} disabled={busyId==='workflow'}><CirclePlay size={16}/>{busyId==='workflow'?'Running workflow…':'Run workflow'}</button></div>
+  <div className="workflow-builder panel"><div className="workflow-canvas-head"><div><h3><GitBranch size={17}/> Workflow canvas</h3><p>Arrange steps in the order they should run</p></div><div className="add-node-control"><select value={newType} onChange={e=>setNewType(e.target.value as Node['type'])}><option value="prompt">Prompt step</option><option value="agent">Agent step</option><option value="output">Output step</option></select><button className="subtle-button" onClick={addNode}><Plus size={14}/> Add step</button></div></div>
+   <div className="workflow-nodes">{nodes.map((node,index)=><div className="workflow-node-wrap" key={node.id}><article className={'workflow-node node-'+node.type}><div className="workflow-node-top"><span className="node-type-icon">{node.type==='prompt'?<Sparkles size={17}/>:node.type==='agent'?<Bot size={17}/>:<Save size={17}/>}</span><div className="node-heading"><small>STEP {String(index+1).padStart(2,'0')} · {node.type.toUpperCase()}</small><input value={node.title} onChange={e=>updateNode(node.id,{title:e.target.value})}/></div><div className="node-controls"><button onClick={()=>moveNode(index,-1)} disabled={index===0} title="Move up"><ArrowUp size={14}/></button><button onClick={()=>moveNode(index,1)} disabled={index===nodes.length-1} title="Move down"><ArrowDown size={14}/></button><button onClick={()=>setNodes(n=>n.filter(x=>x.id!==node.id))} title="Remove step"><X size={14}/></button></div></div>
+    {node.type==='prompt'&&<textarea rows={3} value={node.prompt} onChange={e=>updateNode(node.id,{prompt:e.target.value})} placeholder="Instructions added to the workflow context…"/>}
+    {node.type==='agent'&&<label className="node-agent-select">Choose specialist<select value={node.agent_id} onChange={e=>updateNode(node.id,{agent_id:e.target.value})}><option value="">Select an agent…</option>{agents.map(agent=><option value={agent.id} key={agent.id}>{agent.name} — {agent.role}</option>)}</select>{!agents.length&&<small>Create an agent in the AI agents section first.</small>}</label>}
+    {node.type==='output'&&<p className="node-description">Captures the latest result and makes it available in the run summary.</p>}
+   </article>{index<nodes.length-1&&<div className="node-connector"><span/><small>THEN</small><span/></div>}</div>)}</div>
+   {!nodes.length&&<div className="builder-empty"><Workflow size={28}/><b>No workflow steps</b><p>Add a prompt, agent or output step to start building.</p></div>}
+  </div>
+  {error&&<div className="builder-error">{error}</div>}
+  {workflowResult&&<div className="panel workflow-result"><div className="workflow-result-title"><Check size={17}/><div><b>Workflow completed</b><small>{workflowName}</small></div></div><p>{workflowResult}</p></div>}
+  <div className="panel run-history"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>Run history</h3><p>Recent executions saved in this browser</p></div></div><span className="beta-tag">{runs.length} RUNS</span></div>
+   {!runs.length?<p className="builder-muted">Your workflow runs will appear here.</p>:runs.map(run=><div className="run-history-row" key={run.id}><div><b>{run.name}</b><small>{run.at}</small></div><span className="run-complete"><Check size={13}/>{run.status}</span><p>{run.result}</p></div>)}
+  </div>
+  <p className="builder-footnote">Workflows run sequentially on the backend. Definitions and run history are currently saved in this browser; durable shared storage and branching are planned next.</p>
+ </section>;
+}
