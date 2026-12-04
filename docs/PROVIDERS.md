@@ -25,7 +25,8 @@ OpenAI appears unavailable until an API key is configured on the backend. The ke
 ## API
 
 - `GET /api/providers` — connection state and model list for each provider.
-- `POST /api/chat/stream` — unified server-sent-event token stream for all three providers.\n- `POST /api/chat` — unified non-streaming chat endpoint. Body includes `provider` (`lm-studio`, `ollama`, or `openai`), `model`, `messages`, and optional `temperature`.
+- `POST /api/chat/stream` — unified server-sent-event token stream for all three providers.
+- `POST /api/chat` — unified non-streaming chat endpoint. Body includes `provider` (`lm-studio`, `ollama`, or `openai`), `model`, `messages`, and optional `temperature`.
 - Existing `/api/providers/lm-studio/*` endpoints remain available.
 
 Example:
@@ -56,7 +57,7 @@ The web assistant streams model output to the chat and stores the most recent 10
 
 ## Workflows and AI agents
 
-The first workflow builder supports a safe, sequential chain of **prompt**, **agent**, and **output** steps. Reorder steps, edit prompt text, select a specialist agent, provide a starting task, and run the workflow. Agent steps use the provider and model saved on that agent profile. The API rejects duplicate node IDs, unknown agents and empty prompt steps.
+The workflow builder supports **prompt**, **agent**, **output**, **condition branch**, and **end branch** steps. A condition checks whether the latest workflow text contains a configured phrase (case-insensitive), then routes execution to the true or false target. Leave a target on “Next step” to continue in canvas order. Add an End branch node at the end of each alternative path so execution does not fall through into the other path. Cycles, duplicate node IDs, unknown branch targets, unknown agents and empty prompt steps are rejected. Branch checks are deterministic and do not call an AI model.
 
 Agent profiles have a name, specialist role, instructions, and an assigned provider/model. Agents can be run directly with a task. Current agent execution is model-only: agents do not have arbitrary shell, filesystem, browser, or external tool permissions.
 
@@ -66,9 +67,14 @@ Agent profiles have a name, specialist role, instructions, and an assigned provi
 - `POST /api/agents` — create an agent profile.
 - `DELETE /api/agents/{agent_id}` — delete an agent profile.
 - `POST /api/agents/{agent_id}/run` — run a task using the agent's assigned model.
-- `GET /api/workspace/workflows` — list saved workflow definitions.\n- `POST /api/workspace/workflows` — create or update a workflow definition.\n- `DELETE /api/workspace/workflows/{workflow_id}` — delete a saved workflow and its run history.\n- `GET /api/workspace/workflows/runs` — list recent execution history (optionally filter by `workflow_id`).\n- `POST /api/workspace/workflows/{workflow_id}/run` — execute and persist a workflow run.\n- `POST /api/workflows/run` — legacy stateless execution endpoint.
+- `GET /api/workspace/workflows` — list saved workflow definitions.
+- `POST /api/workspace/workflows` — create or update a workflow definition.
+- `DELETE /api/workspace/workflows/{workflow_id}` — delete a saved workflow and its run history.
+- `GET /api/workspace/workflows/runs` — list recent execution history (optionally filter by `workflow_id`).
+- `POST /api/workspace/workflows/{workflow_id}/run` — execute and persist a workflow run.
+- `POST /api/workflows/run` — legacy stateless execution endpoint.
 
-**Storage status:** agent profiles are now persisted in SQLite and survive API restarts. Set `TOMOS_AGENTS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Workflow definitions and execution history are now persisted in the backend SQLite workspace and are shared by clients connected to the same backend. The workflow builder automatically saves edits, lets you switch between saved workflows, and reloads recent runs from the API. Set `TOMOS_WORKFLOWS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Branching, permission scopes and agent handoffs remain planned work.
+**Storage status:** agent profiles are now persisted in SQLite and survive API restarts. Set `TOMOS_AGENTS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Workflow definitions and execution history are now persisted in the backend SQLite workspace and are shared by clients connected to the same backend. The workflow builder automatically saves edits, lets you switch between saved workflows, and reloads recent runs from the API. Set `TOMOS_WORKFLOWS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Permission scopes and agent handoffs remain planned work.
 
 
 ## Self-extending agent skills
