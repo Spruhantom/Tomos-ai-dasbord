@@ -23,9 +23,14 @@
 - [ ] Voice command intent routing with confirmation for consequential actions
 
 ## Milestone 4 — Workflow and agents
-- [ ] Visual node editor
-- [ ] Workflow execution and run history
-- [ ] Agent profiles, permissions and handoffs
+- [x] Linear visual workflow canvas with prompt, agent and output nodes
+- [x] Sequential workflow execution API using each agent's assigned model
+- [x] Agent profile creation, listing and deletion APIs
+- [x] Direct agent task execution
+- [x] Browser-local workflow definitions and run history
+- [ ] Drag-and-drop graph editing, branching and conditional nodes
+- [ ] Persistent shared agent/workflow storage
+- [ ] Agent permission scopes, tool access and multi-agent handoffs
 
 ## Milestone 5 — Desktop and release
 - [ ] Tauri Linux application
