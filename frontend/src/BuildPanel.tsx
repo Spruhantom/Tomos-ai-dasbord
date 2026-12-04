@@ -130,7 +130,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
    if(!r.ok){const failure=await r.json().catch(()=>({}));throw new Error(failure.detail||'Workflow execution failed.');}
    if(!r.body)throw new Error('This browser does not support streamed workflow responses.');
    const reader=r.body.getReader();const decoder=new TextDecoder();let buffer='';let completed=false;
-   const handleEvent=(event:{event:string;node_id?:string;type?:Node['type'];title?:string;node_id?:string;node?:ExecutionStep;result?:string;nodes?:ExecutionStep[];run?:RunRecord;message?:string})=>{
+   const handleEvent=(event:{event:string;node_id?:string;type?:Node['type'];title?:string;node?:ExecutionStep;result?:string;nodes?:ExecutionStep[];run?:RunRecord;message?:string})=>{
     if(event.event==='node_started'&&event.node_id){setExecutionSteps(current=>[...current.filter(step=>step.node_id!==event.node_id),{node_id:event.node_id!,type:event.type||'output',title:event.title,status:'running',output:''}]);}
     else if(event.event==='node_completed'&&event.node){setExecutionSteps(current=>[...current.filter(step=>step.node_id!==event.node!.node_id),event.node!]);}
     else if(event.event==='node_failed'&&event.node_id){setExecutionSteps(current=>[...current.filter(step=>step.node_id!==event.node_id),{node_id:event.node_id!,type:event.type||'output',title:event.title,status:'failed',output:event.message||'Step failed.'}]);}
