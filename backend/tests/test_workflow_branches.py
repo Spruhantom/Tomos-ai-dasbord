@@ -66,3 +66,44 @@ def test_branch_cycle_is_rejected():
 
     assert response.status_code == 422
     assert "cycle" in response.json()["detail"].lower()
+
+
+def test_saved_workflow_streams_live_node_events_and_persists_run(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_WORKFLOWS_DB", str(tmp_path / "workflows.sqlite3"))
+    main._workflow_store = main.WorkflowStore()
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/workspace/workflows/stream-test/run/stream",
+        json=payload(""),
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        __import__("json").loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert events[0]["event"] == "node_started"
+    assert any(event["event"] == "node_completed" for event in events)
+    completed = events[-1]
+    assert completed["event"] == "completed"
+    assert completed["run"]["workflow_id"] == "stream-test"
+    assert all("duration_ms" in node for node in completed["nodes"])
+
+
+def test_saved_workflow_stream_reports_execution_errors():
+    request = payload("")
+    request["nodes"][0]["prompt"] = ""
+    response = TestClient(main.app).post(
+        "/api/workspace/workflows/stream-error/run/stream",
+        json=request,
+    )
+    assert response.status_code == 200
+    events = [
+        __import__("json").loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert events[-1]["event"] == "error"
+    assert "empty" in events[-1]["message"].lower()
