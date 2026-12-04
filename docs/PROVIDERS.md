@@ -52,3 +52,20 @@ For Docker, loopback addresses inside the backend container refer to the contain
 ## Voice and conversation storage
 
 The web assistant streams model output to the chat and stores the most recent 100 messages in that browser's local storage. This history is local to the browser/device and has no server-side synchronisation yet. Optional spoken replies use the browser's speech synthesis engine with an English (UK) voice preference; starting microphone dictation or turning spoken replies off interrupts playback.
+
+
+## Workflows and AI agents
+
+The first workflow builder supports a safe, sequential chain of **prompt**, **agent**, and **output** steps. Reorder steps, edit prompt text, select a specialist agent, provide a starting task, and run the workflow. Agent steps use the provider and model saved on that agent profile. The API rejects duplicate node IDs, unknown agents and empty prompt steps.
+
+Agent profiles have a name, specialist role, instructions, and an assigned provider/model. Agents can be run directly with a task. Current agent execution is model-only: agents do not have arbitrary shell, filesystem, browser, or external tool permissions.
+
+### Workspace API
+
+- `GET /api/agents` — list agent profiles.
+- `POST /api/agents` — create an agent profile.
+- `DELETE /api/agents/{agent_id}` — delete an agent profile.
+- `POST /api/agents/{agent_id}/run` — run a task using the agent's assigned model.
+- `POST /api/workflows/run` — execute a sequential workflow.
+
+**Early-access storage limitation:** agent profiles currently live in backend process memory and are lost when the API process restarts. Workflow definitions and recent run history are saved in the browser's local storage on that device. They are not yet synchronised across users or devices. Persistent storage, drag-and-drop graph editing, branches, permission scopes and agent handoffs remain planned work.
