@@ -31,6 +31,7 @@ def test_branch_routes_to_true_path_and_stops_at_end_node():
     assert decision["matched"] is True
     assert decision["selected_next"] == "approved"
     assert result["nodes"][-1]["node_id"] == "approved-end"
+    assert all(isinstance(node["duration_ms"], (int, float)) and node["duration_ms"] >= 0 for node in result["nodes"])
 
 
 def test_branch_routes_to_false_path():
