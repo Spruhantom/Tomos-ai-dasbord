@@ -34,7 +34,7 @@
 - [x] Persistent SQLite registry for reusable instruction-only agent skills
 - [x] AI-generated skill draft endpoint for missing capabilities, pending explicit approval
 - [ ] Skill validation pipeline: schema checks, tests, sandboxed dry runs and security review
-- [x] Explicit user approval required before activating a generated skill (no tool permissions are granted)
+- [x] Explicit user approval required before activating a generated skill (no tool permissions are granted)\n- [x] Skills workspace UI to draft, review and approve generated skills\n- [x] Assign approved skills to agents and include them in agent/workflow model context
 - [ ] Agent permission scopes, tool access and multi-agent handoffs
 
 ## Milestone 5 — Self-extending agent skills
