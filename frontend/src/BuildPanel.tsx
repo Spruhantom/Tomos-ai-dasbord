@@ -3,7 +3,8 @@ import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch,
 
 type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string };
 type Node = { id: string; type: 'prompt' | 'agent' | 'output'; title: string; prompt: string; agent_id: string };
-type RunRecord = { id: string; name: string; status: string; result: string; at: string };\ntype Skill = { id: string; name: string; description: string; instructions: string; status: 'pending' | 'active' };
+type RunRecord = { id: string; name: string; status: string; result: string; at: string };
+type Skill = { id: string; name: string; description: string; instructions: string; status: 'pending' | 'active' };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const defaults: Node[] = [
  { id:'step-1',type:'prompt',title:'Prepare the task',prompt:'Understand the request and identify the key requirements.',agent_id:'' },
@@ -12,7 +13,10 @@ const defaults: Node[] = [
 ];
 const makeId=()=>`node-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
 export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' | 'agents'; selectedModel: string }) {
- const [agents,setAgents]=useState<Agent[]>([]);\n const [skills,setSkills]=useState<Skill[]>([]);\n const [skillTask,setSkillTask]=useState('');\n const [skillBusy,setSkillBusy]=useState(false);
+ const [agents,setAgents]=useState<Agent[]>([]);
+ const [skills,setSkills]=useState<Skill[]>([]);
+ const [skillTask,setSkillTask]=useState('');
+ const [skillBusy,setSkillBusy]=useState(false);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
