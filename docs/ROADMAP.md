@@ -14,9 +14,9 @@
 - [ ] Shared provider interface and secure server-side configuration
 - [ ] OpenAI-compatible cloud provider adapter
 - [ ] Ollama local provider adapter
-- [ ] Wire provider discovery and model selection into dashboard settings
+- [x] Add LM Studio model discovery and selection UI
 - [ ] Streaming chat API and persistent conversation history
-- [ ] Model selection and connection diagnostics in the UI
+- [x] Model selection and connection diagnostics in the UI
 
 ## Milestone 3 — Voice-first assistant
 - [ ] Streaming speech-to-text
