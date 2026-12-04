@@ -5,6 +5,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import json
+import time
 
 from app.providers.base import ProviderError
 from app.providers.lm_studio import LMStudioError, LMStudioProvider
@@ -244,6 +245,7 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
             raise HTTPException(status_code=422, detail="Workflow exceeded its step execution limit.")
         visited.add(current_id)
         node = node_map[current_id]
+        step_started = time.perf_counter()
         next_id = (
             request.nodes[positions[current_id] + 1].id
             if positions[current_id] + 1 < len(request.nodes) else None
@@ -285,6 +287,7 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
             next_id = None
         else:
             results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
+        results[-1]["duration_ms"] = round((time.perf_counter() - step_started) * 1000, 2)
         current_id = next_id
     return {"workflow": request.name, "status": "completed", "result": current_input, "nodes": results}
 
