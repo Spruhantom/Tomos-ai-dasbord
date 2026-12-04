@@ -69,8 +69,7 @@ def test_branch_cycle_is_rejected():
 
 
 def test_saved_workflow_streams_live_node_events_and_persists_run(tmp_path, monkeypatch):
-    monkeypatch.setenv("TOMOS_WORKFLOWS_DB", str(tmp_path / "workflows.sqlite3"))
-    main._workflow_store = main.WorkflowStore()
+    monkeypatch.setattr(main, "_workflow_store", main.WorkflowStore(str(tmp_path / "workflows.sqlite3")))
     client = TestClient(main.app)
     response = client.post(
         "/api/workspace/workflows/stream-test/run/stream",
@@ -92,7 +91,8 @@ def test_saved_workflow_streams_live_node_events_and_persists_run(tmp_path, monk
     assert all("duration_ms" in node for node in completed["nodes"])
 
 
-def test_saved_workflow_stream_reports_execution_errors():
+def test_saved_workflow_stream_reports_execution_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "_workflow_store", main.WorkflowStore(str(tmp_path / "error-workflows.sqlite3")))
     request = payload("")
     request["nodes"][0]["prompt"] = ""
     response = TestClient(main.app).post(
