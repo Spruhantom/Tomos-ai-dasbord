@@ -51,7 +51,6 @@ export default function App() {
 
   const send = () => {
     const text = input.trim(); if (!text) return;
-    setMessages(m => [...m, { role: 'user', content: text }]);
     setInput('');
     setMessages(m => [...m, { role: 'user', content: text }, { role: 'assistant', content: 'Your request is captured. The next milestone will connect this chat to your selected cloud or local AI model.' }]);
   };
