@@ -1,0 +1,78 @@
+import { useEffect, useRef, useState } from 'react';
+import { Activity, AudioLines, Bot, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Workflow, X } from 'lucide-react';
+
+type Message = { role: 'assistant' | 'user'; content: string };
+type SpeechRecognitionLike = {
+  lang: string; continuous: boolean; interimResults: boolean;
+  onresult: ((event: any) => void) | null; onerror: (() => void) | null; onend: (() => void) | null;
+  start(): void; stop(): void;
+};
+declare global { interface Window { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike } }
+
+const nav = [
+  { label: 'Workspace', items: [{ name: 'Overview', icon: LayoutDashboard }, { name: 'AI Assistant', icon: Bot }, { name: 'Voice centre', icon: Headphones }] },
+  { label: 'Build', items: [{ name: 'Workflows', icon: Workflow }, { name: 'AI agents', icon: Boxes }, { name: 'Documents', icon: FileText }] },
+  { label: 'System', items: [{ name: 'Models & providers', icon: BrainCircuit }, { name: 'Settings', icon: Settings2 }] },
+];
+
+export default function App() {
+  const [active, setActive] = useState('Overview');
+  const [input, setInput] = useState('');
+  const [listening, setListening] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', content: "Hello! I'm your Command Centre assistant. You can type a message or use the microphone to dictate a request. Model connections are coming online in the next milestone." }]);
+  const [apiStatus, setApiStatus] = useState('Checking');
+  const recognition = useRef<SpeechRecognitionLike | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetch((import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000') + '/health')
+      .then(r => r.ok ? r.json() : Promise.reject())
+      .then(() => setApiStatus('Backend online'))
+      .catch(() => setApiStatus('Backend not connected'));
+  }, []);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+
+  const toggleVoice = () => {
+    if (listening) { recognition.current?.stop(); setListening(false); return; }
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Speech) { setMessages(m => [...m, { role: 'assistant', content: 'Speech recognition is not available in this browser. Try a Chromium-based browser or type your message instead.' }]); return; }
+    const rec = new Speech();
+    recognition.current = rec;
+    rec.lang = 'en-GB'; rec.continuous = false; rec.interimResults = true;
+    rec.onresult = event => {
+      let transcript = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+      setInput(transcript);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    rec.start(); setListening(true);
+  };
+
+  const send = () => {
+    const text = input.trim(); if (!text) return;
+    setMessages(m => [...m, { role: 'user', content: text }]);
+    setInput('');
+    setMessages(m => [...m, { role: 'user', content: text }, { role: 'assistant', content: 'Your request is captured. The next milestone will connect this chat to your selected cloud or local AI model.' }]);
+  };
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><BrainCircuit size={22}/></div><div><strong>TomOS <span>AI</span></strong><small>COMMAND CENTRE</small></div></div>
+      <button className="workspace-switch"><div className="workspace-avatar">T</div><span><b>Personal workspace</b><small>Local environment</small></span><ChevronDown size={15}/></button>
+      {nav.map(group => <div className="nav-group" key={group.label}><p>{group.label}</p>{group.items.map(item => <button key={item.name} onClick={() => setActive(item.name)} className={active === item.name ? 'nav-item active' : 'nav-item'}><item.icon size={17}/>{item.name}{item.name === 'Voice centre' && <span className="nav-new">NEW</span>}</button>)}</div>)}
+      <div className="sidebar-bottom"><div className="plan-card"><div className="plan-icon"><ShieldCheck size={17}/></div><b>Your AI, your control</b><small>Cloud and local models. Your credentials stay private.</small></div><button className="profile"><div className="profile-avatar">T</div><span><b>Workspace owner</b><small>Personal edition</small></span><Settings2 size={16}/></button></div>
+    </aside>
+    <main className="main">
+      <header className="topbar"><div className="crumb">Workspace <span>/</span> <b>{active}</b></div><div className="top-actions"><span className="status"><i/> {apiStatus}</span><button className="icon-button" aria-label="Help"><CircleHelp size={18}/></button><div className="profile-avatar small">T</div></div></header>
+      <div className="content">
+        <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> YOUR INTELLIGENCE HUB</div><h1>{active === 'Overview' ? 'Your command centre.' : active + '.'}</h1><p>One workspace for your ideas, AI models and everyday workflows.</p></div><button className="date-chip"><Activity size={15}/> System overview</button></section>
+        <section className="hero-card"><div className="hero-copy"><div className="live-label"><span/> READY WHEN YOU ARE</div><h2>Think bigger.<br/><em>Make it happen.</em></h2><p>Your voice-first AI workspace is taking shape. Start by speaking a request or typing below.</p><button className="hero-button" onClick={toggleVoice}>{listening ? <MicOff size={17}/> : <Mic size={17}/>} {listening ? 'Stop listening' : 'Talk to your assistant'}</button></div><div className="orb-wrap"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><div className="orb"><AudioLines size={48}/></div><div className="orb-caption"><span/> VOICE INTERFACE</div></div><div className="hero-glow"/></section>
+        <section className="stats-grid"><div className="stat-card"><div className="stat-top"><span>AI PROVIDERS</span><BrainCircuit size={17}/></div><strong>0 <small>connected</small></strong><p>Connect cloud or local models</p></div><div className="stat-card"><div className="stat-top"><span>ACTIVE AGENTS</span><Bot size={17}/></div><strong>0 <small>running</small></strong><p>Your specialised AI workforce</p></div><div className="stat-card"><div className="stat-top"><span>WORKFLOWS</span><Workflow size={17}/></div><strong>0 <small>created</small></strong><p>Automate your repeatable tasks</p></div><div className="stat-card"><div className="stat-top"><span>USAGE</span><Gauge size={17}/></div><strong>— <small>tokens</small></strong><p>Usage appears when models connect</p></div></section>
+        <section className="lower-grid"><div className="panel assistant-panel"><div className="panel-heading"><div><div className="panel-icon"><Bot size={18}/></div><div><h3>AI Assistant</h3><p>Your conversation starts here</p></div></div><span className="beta-tag">PREVIEW</span></div><div className="chat-stream">{messages.map((m,i)=><div className={'message '+m.role} key={i}><div className="message-avatar">{m.role === 'assistant' ? <Sparkles size={15}/> : 'T'}</div><div><small>{m.role === 'assistant' ? 'COMMAND CENTRE' : 'YOU'}</small><p>{m.content}</p></div></div>)}<div ref={endRef}/></div><div className="composer"><textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}} placeholder="Ask anything, or describe what you want to do…" rows={2}/><div className="composer-actions"><button className={listening?'mic-button recording':'mic-button'} onClick={toggleVoice} aria-label="Voice input">{listening?<MicOff size={17}/>:<Mic size={17}/>}</button><button className="send-button" onClick={send} aria-label="Send message"><Send size={16}/></button></div></div><div className="composer-hint"> <Command size={12}/> Enter to send · Shift + Enter for a new line</div></div>
+        <div className="right-column"><div className="panel quick-panel"><div className="panel-heading"><div><div className="panel-icon"><Workflow size={18}/></div><div><h3>Quick actions</h3><p>Jump into your workspace</p></div></div></div>{[{name:'Connect an AI model',desc:'Cloud or local provider',icon:BrainCircuit},{name:'Create a workflow',desc:'Build your first automation',icon:Workflow},{name:'Explore AI agents',desc:'Set up a specialist assistant',icon:Boxes}].map(x=><button className="quick-action" key={x.name} onClick={()=>setActive(x.name)}><x.icon size={18}/><span><b>{x.name}</b><small>{x.desc}</small></span><Plus size={16}/></button>)}</div><div className="panel status-panel"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>System status</h3><p>Workspace services</p></div></div></div><div className="service-row"><span>Dashboard</span><b className="ok"><Check size={13}/> Operational</b></div><div className="service-row"><span>API backend</span><b className={apiStatus==='Backend online'?'ok':'pending'}><i/> {apiStatus}</b></div><div className="service-row"><span>AI providers</span><b className="pending"><i/> Not configured</b></div><div className="service-row"><span>Voice input</span><b className="ok"><Check size={13}/> Browser-ready</b></div></div><div className="tip-card"><Sparkles size={17}/><div><b>A workspace that grows with you</b><p>Next up: connect your first AI model and give your assistant a voice.</p></div></div></div></section>
+        <footer>TomOS AI Command Centre <span>·</span> Building intelligence, one connection at a time.</footer>
+      </div>
+    </main>
+  </div>;
+}
