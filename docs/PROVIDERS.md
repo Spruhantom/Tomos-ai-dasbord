@@ -20,12 +20,12 @@ OPENAI_API_KEY=
 # OPENAI_BASE_URL=https://api.openai.com/v1
 ```
 
-OpenAI appears unavailable until an API key is configured on the backend. The key is never sent to the browser. The adapter can target a compatible hosted service by changing `OPENAI_BASE_URL`.
+OpenAI appears unavailable until an API key is configured on the backend. The key is never sent to the browser. Chat history is currently stored in the browser's local storage on that device; it is not yet synchronised between devices. The adapter can target a compatible hosted service by changing `OPENAI_BASE_URL`.
 
 ## API
 
 - `GET /api/providers` — connection state and model list for each provider.
-- `POST /api/chat` — unified chat endpoint. Body includes `provider` (`lm-studio`, `ollama`, or `openai`), `model`, `messages`, and optional `temperature`.
+- `POST /api/chat/stream` — unified server-sent-event token stream for all three providers.\n- `POST /api/chat` — unified non-streaming chat endpoint. Body includes `provider` (`lm-studio`, `ollama`, or `openai`), `model`, `messages`, and optional `temperature`.
 - Existing `/api/providers/lm-studio/*` endpoints remain available.
 
 Example:
