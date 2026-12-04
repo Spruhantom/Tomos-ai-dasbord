@@ -1,37 +1,49 @@
 # AI model providers
 
-Provider connections run through the backend. Keep API keys and local server credentials on the backend; never place them in frontend environment variables or commit them.
+All provider credentials and connections are managed by the backend. Do not put API keys in frontend variables or commit them to Git.
 
-## LM Studio
+## Provider configuration
 
-The backend now exposes these endpoints for the configured LM Studio Local Server:
+| Provider | Backend environment | Default endpoint |
+|---|---|---|
+| LM Studio | `LM_STUDIO_BASE_URL`, optional `LM_STUDIO_API_KEY` | `http://127.0.0.1:1234/v1` |
+| Ollama | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` |
+| OpenAI | `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` | `https://api.openai.com/v1` |
 
-- `GET /api/providers/lm-studio/status` — reports connection state and the number of available models.
-- `GET /api/providers/lm-studio/models` — lists models exposed by LM Studio.
-- `POST /api/providers/lm-studio/chat` — sends a non-streaming chat completion to a selected model.
-
-Start LM Studio, load a model, then open **Developer → Local Server** and start the server.
-
-Default configuration:
+Example backend environment:
 
 ```bash
 LM_STUDIO_BASE_URL=http://127.0.0.1:1234/v1
-# Optional; set only if API authentication is enabled.
-LM_STUDIO_API_KEY=
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OPENAI_API_KEY=
+# Optional for an OpenAI-compatible service:
+# OPENAI_BASE_URL=https://api.openai.com/v1
 ```
 
-Example chat request:
+OpenAI appears unavailable until an API key is configured on the backend. The key is never sent to the browser. The adapter can target a compatible hosted service by changing `OPENAI_BASE_URL`.
+
+## API
+
+- `GET /api/providers` — connection state and model list for each provider.
+- `POST /api/chat` — unified chat endpoint. Body includes `provider` (`lm-studio`, `ollama`, or `openai`), `model`, `messages`, and optional `temperature`.
+- Existing `/api/providers/lm-studio/*` endpoints remain available.
+
+Example:
 
 ```bash
-curl -X POST http://localhost:8000/api/providers/lm-studio/chat \
+curl -X POST http://localhost:8000/api/chat \
   -H 'Content-Type: application/json' \
-  -d '{"model":"your-loaded-model","messages":[{"role":"user","content":"Hello"}]}'
+  -d '{"provider":"ollama","model":"llama3.2","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-The model identifier must match one returned by the models endpoint. The API currently uses non-streaming responses; token streaming and UI model selection are planned next.
+### LM Studio
 
-For Docker, `127.0.0.1` inside the backend container refers to that container, not the host. Configure a reachable private host/container address. Do not expose the local inference server to untrusted networks.
+Start LM Studio, load a model, then open **Developer → Local Server** and start the server.
 
-## Planned providers
+### Ollama
 
-Ollama and cloud providers will use the same future provider interface while retaining provider-specific authentication and transport.
+Install Ollama, pull a model (for example `ollama pull llama3.2`), and ensure its service is running.
+
+### Security and networking
+
+For Docker, loopback addresses inside the backend container refer to the container, not the host. Configure a private address reachable from the backend. Do not expose local inference endpoints to untrusted networks. Configure cloud keys through your deployment's secret/environment manager, not source control.
