@@ -20,7 +20,7 @@ export default function App() {
   const [active, setActive] = useState('Overview');
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', content: "Hello! I'm your Command Centre assistant. You can type a message or use the microphone to dictate a request. Model connections are coming online in the next milestone." }]);
+  const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', content: "Welcome to TomOS AI Command Centre. Connect LM Studio in Models & providers, then choose a loaded model to start chatting locally." }]);
   const [apiStatus, setApiStatus] = useState('Checking');
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('tomos-selected-model') || '');
   const [sending, setSending] = useState(false);
