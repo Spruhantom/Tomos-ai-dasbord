@@ -1,8 +1,10 @@
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+import json
 
 from app.providers.base import ProviderError
 from app.providers.lm_studio import LMStudioError, LMStudioProvider
@@ -57,6 +59,29 @@ async def providers_status() -> dict:
             results.append({"id": provider_id, "name": names[provider_id], "connected": False,
                             "models": [], "error": str(exc)})
     return {"providers": results}
+
+
+@app.post("/api/chat/stream")
+async def chat_stream(request: ChatRequest):
+    """Stream assistant text as server-sent events."""
+    provider = get_provider(request.provider)
+    stream_method = getattr(provider, "stream_chat", None)
+    if stream_method is None:
+        raise HTTPException(status_code=501, detail="Streaming is not supported by this provider.")
+
+    async def events():
+        try:
+            async for token in stream_method(
+                model=request.model, messages=[message.model_dump() for message in request.messages],
+                temperature=request.temperature,
+            ):
+                yield "data: " + json.dumps({"token": token}) + "\\n\\n"
+            yield "data: [DONE]\\n\\n"
+        except (ProviderError, LMStudioError) as exc:
+            yield "data: " + json.dumps({"error": str(exc)}) + "\\n\\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/chat")
