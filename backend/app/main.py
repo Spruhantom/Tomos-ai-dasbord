@@ -151,7 +151,7 @@ class AgentRunRequest(BaseModel):
 
 class WorkflowNode(BaseModel):
     id: str = Field(min_length=1, max_length=80)
-    type: Literal["prompt", "agent", "output", "branch"]
+    type: Literal["prompt", "agent", "output", "branch", "end"]
     title: str = Field(min_length=1, max_length=120)
     prompt: str = Field(default="", max_length=12000)
     agent_id: str | None = None
@@ -280,6 +280,9 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
                 "matched": matched, "selected_next": selected or next_id,
             })
             next_id = selected or next_id
+        elif node.type == "end":
+            results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
+            next_id = None
         else:
             results.append({"node_id": node.id, "type": node.type, "status": "completed", "output": current_input})
         current_id = next_id
