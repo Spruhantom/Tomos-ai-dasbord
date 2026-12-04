@@ -68,7 +68,7 @@ Agent profiles have a name, specialist role, instructions, and an assigned provi
 - `POST /api/agents/{agent_id}/run` — run a task using the agent's assigned model.
 - `POST /api/workflows/run` — execute a sequential workflow.
 
-**Early-access storage limitation:** agent profiles currently live in backend process memory and are lost when the API process restarts. Workflow definitions and recent run history are saved in the browser's local storage on that device. They are not yet synchronised across users or devices. Persistent storage, drag-and-drop graph editing, branches, permission scopes and agent handoffs remain planned work.
+**Storage status:** agent profiles are now persisted in SQLite and survive API restarts. Set `TOMOS_AGENTS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Workflow definitions and recent run history are still saved in the browser's local storage on that device. They are not yet synchronised across users or devices. Persistent storage, drag-and-drop graph editing, branches, permission scopes and agent handoffs remain planned work.
 
 
 ## Self-extending agent skills
