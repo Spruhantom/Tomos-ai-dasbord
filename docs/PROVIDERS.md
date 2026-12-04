@@ -102,3 +102,8 @@ The registry is persisted in SQLite. Configure `TOMOS_SKILLS_DB` to choose its d
 ## Workflow execution trace
 
 Workflow run responses include an ordered `nodes` trace. Each completed step records its node ID, type, status, output and measured duration in milliseconds. Conditional branch entries additionally record the matched condition and selected next node. The workflow builder uses the streaming endpoint to show the active node and update the trace as each step completes. The non-streaming endpoint remains available for clients that prefer a single response.
+
+
+## Workflow graph
+
+The workflow builder renders an execution map from the configured node order. Node states update from the streamed `node_started` and `node_completed` events. Branch nodes display their true and false destinations, with the selected destination highlighted once the branch decision arrives. This is a visual representation of the configured control flow, not a free-form drag-and-drop graph editor.
