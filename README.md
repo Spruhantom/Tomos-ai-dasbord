@@ -12,12 +12,17 @@ A voice-first, all-in-one AI workspace for web and Linux desktop.
 ## Architecture
 - Frontend: React, TypeScript, Vite and CSS.
 - Backend: Python FastAPI.
-- Persistence: PostgreSQL (introduced in a later milestone).
-- Local inference: Ollama and LM Studio provider adapters (LM Studio foundation implemented).
-- Desktop: Tauri wrapper around the web frontend.
+- Persistence: PostgreSQL (planned).
+- Local inference: LM Studio adapter and API integration implemented; Ollama planned.
+- Desktop: Tauri wrapper around the web frontend (planned).
 
-See [AI provider setup](docs/PROVIDERS.md) for LM Studio configuration.\n\n## Development status
-The repository is being bootstrapped. The first milestone establishes the dashboard shell, voice interaction controls, API health endpoint and contributor setup. Provider credentials and real speech/model integrations will be added through explicit configuration in later milestones.
+## LM Studio API
+
+Configure and start LM Studio's Local Server, then run the backend. The API provides status, model discovery and non-streaming chat endpoints. See [AI provider setup](docs/PROVIDERS.md) for details and example requests.
+
+## Development status
+
+The dashboard shell, voice dictation, FastAPI health endpoint and first LM Studio backend integration are in place. The chat UI is not yet connected to the model API; UI model selection, streaming responses and conversation persistence remain planned.
 
 ## Run locally
 
@@ -40,4 +45,5 @@ uvicorn app.main:app --reload --port 8000
 Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env.local` if the backend is not on its default URL.
 
 ## Security
+
 Never put API keys in frontend environment variables or commit secrets. Use backend environment variables or a future encrypted settings store. Voice capture is user-initiated; the browser will request microphone permission.
