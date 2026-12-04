@@ -96,3 +96,8 @@ Other skill endpoints:
 The registry is persisted in SQLite. Configure `TOMOS_SKILLS_DB` to choose its database file, or `TOMOS_DATA_DIR` to choose the default data directory.
 
 **Current limitations:** capability assessment relies on the assigned model's judgement; it is not a deterministic guarantee that the agent has identified every gap. Generated skills are plain model instructions, not executable plugins. There is no sandbox, generated-code execution, automated skill test harness, permission grant system, version history or audit trail yet. Explicit approval is required before a draft becomes active. Agents do not gain shell, filesystem, browser, network or credential access through a skill.
+
+
+## Workflow execution trace
+
+Workflow run responses include an ordered `nodes` trace. Each completed step records its node ID, type, status, output and measured duration in milliseconds. Conditional branch entries additionally record the matched condition and selected next node. The workflow builder displays this trace after the run completes; the current HTTP run endpoint does not stream individual step events while execution is in progress.
