@@ -13,10 +13,10 @@ A voice-first, all-in-one AI workspace for web and Linux desktop.
 - Frontend: React, TypeScript, Vite and CSS.
 - Backend: Python FastAPI.
 - Persistence: PostgreSQL (introduced in a later milestone).
-- Local inference: Ollama-compatible API adapter.
+- Local inference: Ollama and LM Studio provider adapters (LM Studio foundation implemented).
 - Desktop: Tauri wrapper around the web frontend.
 
-## Development status
+See [AI provider setup](docs/PROVIDERS.md) for LM Studio configuration.\n\n## Development status
 The repository is being bootstrapped. The first milestone establishes the dashboard shell, voice interaction controls, API health endpoint and contributor setup. Provider credentials and real speech/model integrations will be added through explicit configuration in later milestones.
 
 ## Run locally
