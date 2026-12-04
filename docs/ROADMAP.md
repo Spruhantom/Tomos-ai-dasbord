@@ -14,7 +14,7 @@
 - [x] Shared provider selection and unified chat API
 - [x] LM Studio model discovery and selection UI
 - [x] Multi-provider selection UI and model-aware chat UX
-- [ ] Streaming chat API and persistent conversation history
+- [x] Streaming chat API and browser-persisted conversation history
 
 ## Milestone 3 — Voice-first assistant
 - [ ] Streaming speech-to-text
