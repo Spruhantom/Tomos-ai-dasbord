@@ -586,7 +586,7 @@ async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -
                 event = await queue.get()
                 if event is None:
                     break
-                yield f"data: {json.dumps(event)}\\n\\n"
+                yield f"data: {json.dumps(event)}\n\n"
         finally:
             if not task.done():
                 task.cancel()
