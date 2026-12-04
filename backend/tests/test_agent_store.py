@@ -30,3 +30,24 @@ def test_agent_store_updates_and_deletes_profiles(tmp_path):
     assert store.delete("agent-update") is True
     assert store.delete("agent-update") is False
     assert store.list_all() == []
+
+
+def test_agent_api_persists_created_profiles(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import main
+
+    store = AgentStore(str(tmp_path / "api-agents.sqlite3"))
+    monkeypatch.setattr(main, "_agent_store", store)
+    main._agents.clear()
+    response = TestClient(main.app).post("/api/agents", json={
+        "name": "Persistent assistant",
+        "role": "Planning",
+        "instructions": "Create clear plans.",
+        "provider": "ollama",
+        "model": "llama3.2",
+    })
+
+    assert response.status_code == 201
+    saved = AgentStore(str(tmp_path / "api-agents.sqlite3")).list_all()
+    assert saved == [response.json()]
+    assert TestClient(main.app).delete(f"/api/agents/{response.json()['id']}").status_code == 200
