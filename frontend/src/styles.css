@@ -10,3 +10,14 @@
 .workflow-node-wrap{cursor:grab}.workflow-node-wrap:active{cursor:grabbing}.workflow-node-wrap.is-dragging{opacity:.45}.workflow-node-wrap[draggable=true] .workflow-node{transition:border-color .15s,box-shadow .15s}.workflow-node-wrap[draggable=true]:hover .workflow-node{border-color:#91a8ff66;box-shadow:0 5px 22px #050a1666}
 
 .skill-assignment{display:flex;flex-direction:column;gap:8px;padding:11px;border:1px solid var(--line);border-radius:9px;background:#101a2a}.skill-assignment>b,.agent-skills>b{font-size:9px;color:#b7c5e2}.skill-assignment label{display:flex;align-items:center;gap:8px;font-size:9px;color:#d4def1}.skill-assignment input{width:14px;height:14px;accent-color:#8b9fff}.skill-assignment small{font-size:8px;color:#7f8eaa}.agent-skills{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:9px 0}.agent-skills span{padding:4px 7px;border:1px solid #8d9dff44;border-radius:999px;background:#8394ff14;color:#c6ceff;font-size:8px}
+
+
+/* Conditional workflow branches */
+.branch-settings{display:grid;gap:12px;margin-top:12px;padding:14px;border:1px solid rgba(130,150,255,.18);border-radius:12px;background:rgba(80,95,180,.06)}
+.branch-settings label{display:grid;gap:7px;color:var(--muted,#aeb8d0);font-size:12px}
+.branch-settings input,.branch-settings select{width:100%;min-width:0;padding:10px 12px;border:1px solid rgba(150,165,220,.22);border-radius:8px;background:rgba(10,15,32,.72);color:inherit}
+.branch-targets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.branch-settings small{color:var(--muted,#aeb8d0);font-size:11px;line-height:1.5}
+.node-branch{border-color:rgba(155,125,255,.48)}
+.node-end{border-color:rgba(100,190,170,.4)}
+@media(max-width:620px){.branch-targets{grid-template-columns:1fr}}
