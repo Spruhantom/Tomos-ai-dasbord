@@ -102,3 +102,40 @@
 .graph-route select:focus{outline:1px solid #9eafff;border-color:#9eafff}
 .graph-route.selected select{border-color:#a4b5ff88}
 @media(max-width:560px){.graph-drag-handle{width:16px}.graph-branch-routes{grid-template-columns:1fr}}
+
+
+/* TomOS holographic AI core — animated JARVIS-style command interface */
+.ai-core-wrap{width:min(390px,43%);height:230px;position:absolute;right:4%;top:50%;transform:translateY(-50%);display:grid;place-items:center;isolation:isolate;perspective:700px}
+.core-halo{position:absolute;width:154px;height:154px;border-radius:50%;background:radial-gradient(circle,rgba(104,151,255,.25),rgba(104,151,255,.08) 42%,transparent 72%);filter:blur(8px);animation:core-breathe 4s ease-in-out infinite}
+.core-eye{position:relative;width:116px;height:116px;border:1px solid rgba(145,190,255,.8);border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 50% 48%,rgba(35,91,157,.72),rgba(10,25,53,.9) 62%,rgba(7,14,31,.95));box-shadow:0 0 18px #70a7ff88,inset 0 0 24px #3d8eea55;z-index:2;animation:core-float 5s ease-in-out infinite}
+.core-eye:before,.core-eye:after{content:"";position:absolute;inset:8px;border:1px solid rgba(139,187,255,.45);border-radius:50%}
+.core-eye:after{inset:17px;border-style:dashed;border-color:rgba(147,192,255,.35);animation:core-spin 24s linear infinite}
+.core-eye-glass{width:43px;height:43px;border-radius:50%;display:grid;place-items:center;position:relative;background:radial-gradient(circle at 38% 34%,#c9e8ff 0 3%,#62b6ff 13%,#155ca6 42%,#07172d 73%);box-shadow:0 0 15px #64baff,inset 0 0 12px #a9d8ff;overflow:hidden}
+.core-pupil{width:13px;height:13px;border-radius:50%;background:#07172c;box-shadow:0 0 8px #d4f0ff;z-index:1;animation:core-focus 7s ease-in-out infinite}
+.core-glint{position:absolute;top:7px;left:9px;width:10px;height:5px;border-radius:50%;background:#e4f6ff;filter:blur(1px);opacity:.85}
+.core-crosshair{position:absolute;background:rgba(133,190,255,.6);z-index:3}
+.crosshair-x{height:1px;width:145px}.crosshair-y{width:1px;height:145px}
+.core-orbit{position:absolute;border:1px solid rgba(122,171,255,.38);border-radius:50%;pointer-events:none}
+.orbit-a{width:174px;height:174px;transform:rotateX(68deg);animation:core-spin 13s linear infinite}
+.orbit-b{width:205px;height:205px;transform:rotateY(68deg) rotateX(16deg);border-color:rgba(168,145,255,.42);animation:core-spin-reverse 19s linear infinite}
+.orbit-c{width:236px;height:116px;transform:rotate(-28deg);border-style:dashed;border-color:rgba(101,173,255,.32);animation:core-spin 29s linear infinite}
+.core-scanline{position:absolute;width:148px;height:1px;background:linear-gradient(90deg,transparent,#a5d8ff,transparent);z-index:4;animation:core-scan 3.8s ease-in-out infinite;filter:drop-shadow(0 0 5px #70baff)}
+.core-data{position:absolute;color:#9fc8ff;font:7px ui-monospace,SFMono-Regular,monospace;letter-spacing:1.8px;white-space:nowrap;text-shadow:0 0 9px #70a7ff}
+.data-top{top:9px;right:0}.data-bottom{bottom:24px;right:0;color:#a99bff}
+.ai-core-wrap .orb-caption{bottom:0;right:0;left:auto;font-size:8px;letter-spacing:1.8px}
+.core-listening .core-eye{box-shadow:0 0 28px #69d9ff,inset 0 0 28px #42c9ed77;border-color:#9cecff}
+.core-listening .core-pupil{animation:core-listen 1s ease-in-out infinite alternate}
+.core-thinking .core-eye{box-shadow:0 0 30px #a68cff,inset 0 0 25px #9875ff77;border-color:#c2a9ff}
+.core-thinking .core-eye:after{animation-duration:4s}
+.core-thinking .core-halo{background:radial-gradient(circle,rgba(166,140,255,.34),rgba(104,151,255,.08) 48%,transparent 72%)}
+.core-online .core-eye{box-shadow:0 0 24px #70a7ff99,inset 0 0 24px #3d8eea55}
+@keyframes core-spin{to{transform:rotate(360deg) rotateX(68deg)}}
+@keyframes core-spin-reverse{to{transform:rotateY(68deg) rotateX(16deg) rotate(-360deg)}}
+@keyframes core-breathe{0%,100%{transform:scale(.88);opacity:.55}50%{transform:scale(1.16);opacity:1}}
+@keyframes core-float{0%,100%{transform:translateY(0) rotateX(0)}50%{transform:translateY(-5px) rotateX(5deg)}}
+@keyframes core-scan{0%,100%{top:34%;opacity:0}15%,85%{opacity:.9}50%{top:67%}}
+@keyframes core-focus{0%,100%{transform:translate(0,0)}35%{transform:translate(4px,-2px)}70%{transform:translate(-3px,2px)}}
+@keyframes core-listen{from{transform:scale(.9);opacity:.7}to{transform:scale(1.18);opacity:1}}
+@media(max-width:850px){.ai-core-wrap{right:0;width:38%;transform:translateY(-50%) scale(.82)}}
+@media(max-width:620px){.ai-core-wrap{position:relative;top:auto;right:auto;transform:none;width:100%;height:210px;margin:8px auto 0}.hero-card{flex-direction:column;align-items:flex-start;padding:25px 22px}.hero-copy{max-width:100%}.core-data{font-size:6px}.data-top{right:12%}.data-bottom{right:12%}}
+@media(prefers-reduced-motion:reduce){.ai-core-wrap *, .ai-core-wrap *:before,.ai-core-wrap *:after{animation:none!important}}
