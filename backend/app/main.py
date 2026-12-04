@@ -483,11 +483,11 @@ async def run_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -> d
         "nodes": [node.model_dump() for node in request.nodes],
     })
     result = await run_workflow(request)
-    _workflow_store.add_run(
+    run_record = _workflow_store.add_run(
         workflow_id=workflow_id,
         workflow_name=request.name,
         status=result["status"],
         result=result["result"],
         nodes=result["nodes"],
     )
-    return {**result, "workflow_id": workflow_id}
+    return {**result, "workflow_id": workflow_id, "run": run_record}
