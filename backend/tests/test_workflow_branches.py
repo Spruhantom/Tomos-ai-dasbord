@@ -105,5 +105,9 @@ def test_saved_workflow_stream_reports_execution_errors(tmp_path, monkeypatch):
         for line in response.text.splitlines()
         if line.startswith("data: ")
     ]
+    assert any(event["event"] == "node_failed" for event in events)
+    failed = next(event for event in events if event["event"] == "node_failed")
+    assert failed["node_id"] == "prompt"
+    assert "empty" in failed["message"].lower()
     assert events[-1]["event"] == "error"
     assert "empty" in events[-1]["message"].lower()
