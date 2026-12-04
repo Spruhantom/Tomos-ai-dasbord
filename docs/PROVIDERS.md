@@ -72,6 +72,7 @@ Agent profiles have a name, specialist role, instructions, and an assigned provi
 - `DELETE /api/workspace/workflows/{workflow_id}` — delete a saved workflow and its run history.
 - `GET /api/workspace/workflows/runs` — list recent execution history (optionally filter by `workflow_id`).
 - `POST /api/workspace/workflows/{workflow_id}/run` — execute and persist a workflow run.
+- `POST /api/workspace/workflows/{workflow_id}/run/stream` — execute and persist a workflow while streaming `node_started`, `node_completed`, `completed` or `error` events as server-sent events.
 - `POST /api/workflows/run` — legacy stateless execution endpoint.
 
 **Storage status:** agent profiles are now persisted in SQLite and survive API restarts. Set `TOMOS_AGENTS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Workflow definitions and execution history are now persisted in the backend SQLite workspace and are shared by clients connected to the same backend. The workflow builder automatically saves edits, lets you switch between saved workflows, and reloads recent runs from the API. Set `TOMOS_WORKFLOWS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Permission scopes and agent handoffs remain planned work.
@@ -100,4 +101,4 @@ The registry is persisted in SQLite. Configure `TOMOS_SKILLS_DB` to choose its d
 
 ## Workflow execution trace
 
-Workflow run responses include an ordered `nodes` trace. Each completed step records its node ID, type, status, output and measured duration in milliseconds. Conditional branch entries additionally record the matched condition and selected next node. The workflow builder displays this trace after the run completes; the current HTTP run endpoint does not stream individual step events while execution is in progress.
+Workflow run responses include an ordered `nodes` trace. Each completed step records its node ID, type, status, output and measured duration in milliseconds. Conditional branch entries additionally record the matched condition and selected next node. The workflow builder uses the streaming endpoint to show the active node and update the trace as each step completes. The non-streaming endpoint remains available for clients that prefer a single response.
