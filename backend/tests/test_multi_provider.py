@@ -53,3 +53,56 @@ def test_local_adapters_expose_streaming():
     assert callable(getattr(LMStudioProvider, "stream_chat", None))
     assert callable(getattr(OllamaProvider, "stream_chat", None))
     assert callable(getattr(OpenAIProvider, "stream_chat", None))
+
+
+def test_agent_lifecycle_and_sequential_workflow():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    created = client.post("/api/agents", json={
+        "name": "Test researcher",
+        "role": "Research assistant",
+        "instructions": "Be concise and evidence-led.",
+        "provider": "lm-studio",
+        "model": "test-model",
+    })
+    assert created.status_code == 201
+    agent = created.json()
+    assert agent["name"] == "Test researcher"
+    assert client.get("/api/agents").json()["agents"]
+
+    workflow = client.post("/api/workflows/run", json={
+        "name": "Prompt-only test",
+        "provider": "lm-studio",
+        "model": "test-model",
+        "input": "Summarise this",
+        "nodes": [
+            {"id": "prompt-1", "type": "prompt", "title": "Add guidance",
+             "prompt": "Keep the result short."},
+            {"id": "output-1", "type": "output", "title": "Return result"},
+        ],
+    })
+    assert workflow.status_code == 200
+    assert workflow.json()["status"] == "completed"
+    assert "Keep the result short." in workflow.json()["result"]
+
+    duplicate = client.post("/api/workflows/run", json={
+        "name": "Invalid workflow", "provider": "lm-studio", "model": "test-model",
+        "nodes": [
+            {"id": "same", "type": "output", "title": "One"},
+            {"id": "same", "type": "output", "title": "Two"},
+        ],
+    })
+    assert duplicate.status_code == 422
+    assert client.delete(f"/api/agents/{agent['id']}").status_code == 200
+    assert client.delete(f"/api/agents/{agent['id']}").status_code == 404
+
+
+def test_workspace_routes_are_registered():
+    from app.main import app
+
+    paths = {route.path for route in app.routes}
+    assert "/api/agents" in paths
+    assert "/api/agents/{agent_id}/run" in paths
+    assert "/api/workflows/run" in paths
