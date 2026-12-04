@@ -106,4 +106,4 @@ Workflow run responses include an ordered `nodes` trace. Each completed step rec
 
 ## Workflow graph
 
-The workflow builder renders an execution map from the configured node order. Node states update from the streamed `node_started` and `node_completed` events. Branch nodes display their true and false destinations, with the selected destination highlighted once the branch decision arrives. This is a visual representation of the configured control flow, not a free-form drag-and-drop graph editor.
+The workflow builder renders an execution map from the configured node order. Node states update from streamed `node_started`, `node_completed` and `node_failed` events. Branch nodes display their true and false destinations, with the selected destination highlighted once the branch decision arrives. This is a visual representation of the configured control flow, not a free-form drag-and-drop graph editor.
