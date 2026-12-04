@@ -3,7 +3,7 @@ import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch,
 
 type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string };
 type Node = { id: string; type: 'prompt' | 'agent' | 'output'; title: string; prompt: string; agent_id: string };
-type RunRecord = { id: string; name: string; status: string; result: string; at: string };
+type RunRecord = { id: string; name: string; status: string; result: string; at: string };\ntype Skill = { id: string; name: string; description: string; instructions: string; status: 'pending' | 'active' };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 const defaults: Node[] = [
  { id:'step-1',type:'prompt',title:'Prepare the task',prompt:'Understand the request and identify the key requirements.',agent_id:'' },
@@ -12,7 +12,7 @@ const defaults: Node[] = [
 ];
 const makeId=()=>`node-${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
 export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' | 'agents'; selectedModel: string }) {
- const [agents,setAgents]=useState<Agent[]>([]);
+ const [agents,setAgents]=useState<Agent[]>([]);\n const [skills,setSkills]=useState<Skill[]>([]);\n const [skillTask,setSkillTask]=useState('');\n const [skillBusy,setSkillBusy]=useState(false);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -36,7 +36,20 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   catch(e){setError(e instanceof Error?e.message:'Backend unavailable.');}
   finally{setLoading(false);}
  };
- useEffect(()=>{void loadAgents();},[]);
+ const loadSkills=async()=>{try{const r=await fetch(API+'/api/skills');if(!r.ok)throw new Error('Could not load skills.');const data=await r.json();setSkills(data.skills||[]);}catch(e){setError(e instanceof Error?e.message:'Could not load skills.');}};
+ const draftSkill=async()=>{
+  if(skillTask.trim().length<10)return setError('Describe the missing capability in at least 10 characters.');
+  if(!selectedModel)return setError('Select a model before generating a skill draft.');
+  setSkillBusy(true);setError('');setNotice('');
+  try{const r=await fetch(API+'/api/skills/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:skillTask,provider:agentProvider,model:agentModel})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not generate skill draft.');setSkills(old=>[data,...old]);setSkillTask('');setNotice('Skill draft created. Review it and approve it before use.');}
+  catch(e){setError(e instanceof Error?e.message:'Could not generate skill draft.');}
+  finally{setSkillBusy(false);}
+ };
+ const approveSkill=async(id:string)=>{
+  try{const r=await fetch(API+'/api/skills/'+id+'/approve',{method:'POST'});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not approve skill.');setSkills(old=>old.map(skill=>skill.id===id?data:skill));setNotice('Skill approved. It can now be assigned to an agent through the API.');}
+  catch(e){setError(e instanceof Error?e.message:'Could not approve skill.');}
+ };
+ useEffect(()=>{void loadAgents();void loadSkills();},[]);
  useEffect(()=>{localStorage.setItem('tomos-workflow-nodes',JSON.stringify(nodes));},[nodes]);
  useEffect(()=>{localStorage.setItem('tomos-workflow-runs',JSON.stringify(runs.slice(0,20)));},[runs]);
  const createAgent=async()=>{
@@ -88,6 +101,14 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
     {!loading&&!agents.length&&<div className="builder-empty"><Bot size={28}/><b>Your AI team starts here</b><p>Create your first agent to give it a dedicated role and instructions.</p></div>}
     {agents.map(agent=><article className="agent-card" key={agent.id}><div className="agent-card-head"><div className="agent-avatar"><Bot size={18}/></div><div className="agent-card-title"><b>{agent.name}</b><small>{agent.role}</small></div><button className="danger-icon" onClick={()=>void deleteAgent(agent.id)} title="Delete agent"><Trash2 size={15}/></button></div><p className="agent-instructions">{agent.instructions}</p><div className="agent-model-line">{agent.provider} · {agent.model}</div><textarea rows={2} value={task[agent.id]||''} onChange={e=>setTask(t=>({...t,[agent.id]:e.target.value}))} placeholder="Give this agent a task…"/><button className="run-agent-button" onClick={()=>void runAgent(agent)} disabled={busyId===agent.id}><CirclePlay size={15}/>{busyId===agent.id?'Working…':'Run agent'}</button>{agentResults[agent.id]&&<div className="agent-output"><b>Latest result</b><p>{agentResults[agent.id]}</p></div>}</article>)}
    </div>
+  </div>
+  <div className="panel skill-studio">
+   <div className="panel-heading"><div><div className="panel-icon"><Sparkles size={18}/></div><div><h3>Self-extending skills</h3><p>Ask AI to draft a missing capability for review</p></div></div><button className="subtle-button" onClick={()=>void loadSkills()}><Activity size={14}/> Refresh</button></div>
+   <label>What capability is missing?<textarea rows={3} value={skillTask} onChange={e=>setSkillTask(e.target.value)} placeholder="Describe what you want an agent to be able to do…"/></label>
+   <button className="hero-button" onClick={()=>void draftSkill()} disabled={skillBusy}><Sparkles size={16}/>{skillBusy?'Drafting skill…':'Generate skill draft'}</button>
+   <p className="builder-footnote">Drafts contain model instructions only. They cannot run code or access tools, and remain inactive until you approve them.</p>
+   <div className="skill-list">{skills.map(skill=><article className="agent-card" key={skill.id}><div className="agent-card-head"><div className="agent-avatar"><Sparkles size={17}/></div><div className="agent-card-title"><b>{skill.name}</b><small>{skill.description}</small></div><span className={skill.status==='active'?'run-complete':'beta-tag'}>{skill.status==='active'?'APPROVED':'PENDING'}</span></div><p className="agent-instructions">{skill.instructions}</p>{skill.status==='pending'&&<button className="run-agent-button" onClick={()=>void approveSkill(skill.id)}>Approve skill</button>}</article>)}
+   {!skills.length&&<p className="builder-muted">No skills yet. Generate a draft when an agent needs a capability it does not have.</p>}</div>
   </div>
   {error&&<div className="builder-error">{error}</div>}{notice&&<div className="builder-success"><Check size={15}/>{notice}</div>}
  </section>;
