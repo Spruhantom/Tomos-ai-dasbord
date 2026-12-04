@@ -66,9 +66,9 @@ Agent profiles have a name, specialist role, instructions, and an assigned provi
 - `POST /api/agents` — create an agent profile.
 - `DELETE /api/agents/{agent_id}` — delete an agent profile.
 - `POST /api/agents/{agent_id}/run` — run a task using the agent's assigned model.
-- `POST /api/workflows/run` — execute a sequential workflow.
+- `GET /api/workspace/workflows` — list saved workflow definitions.\n- `POST /api/workspace/workflows` — create or update a workflow definition.\n- `DELETE /api/workspace/workflows/{workflow_id}` — delete a saved workflow and its run history.\n- `GET /api/workspace/workflows/runs` — list recent execution history (optionally filter by `workflow_id`).\n- `POST /api/workspace/workflows/{workflow_id}/run` — execute and persist a workflow run.\n- `POST /api/workflows/run` — legacy stateless execution endpoint.
 
-**Storage status:** agent profiles are now persisted in SQLite and survive API restarts. Set `TOMOS_AGENTS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Workflow definitions and recent run history are still saved in the browser's local storage on that device. They are not yet synchronised across users or devices. Persistent storage, drag-and-drop graph editing, branches, permission scopes and agent handoffs remain planned work.
+**Storage status:** agent profiles are now persisted in SQLite and survive API restarts. Set `TOMOS_AGENTS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Workflow definitions and execution history are now persisted in the backend SQLite workspace and are shared by clients connected to the same backend. The workflow builder automatically saves edits, lets you switch between saved workflows, and reloads recent runs from the API. Set `TOMOS_WORKFLOWS_DB` to choose the database file, or use `TOMOS_DATA_DIR` to change the default data directory. Branching, permission scopes and agent handoffs remain planned work.
 
 
 ## Self-extending agent skills
