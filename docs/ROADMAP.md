@@ -28,7 +28,8 @@
 - [x] Agent profile creation, listing and deletion APIs
 - [x] Direct agent task execution
 - [x] Browser-local workflow definitions and run history
-- [ ] Drag-and-drop graph editing, branching and conditional nodes
+- [x] Drag-and-drop reordering on the linear workflow canvas
+- [ ] Branching and conditional nodes
 - [ ] Persistent shared agent/workflow storage
 - [ ] Agent permission scopes, tool access and multi-agent handoffs
 
