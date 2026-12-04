@@ -200,7 +200,7 @@ async def run_agent(agent_id: str, request: AgentRunRequest) -> dict:
         result = await get_provider(agent["provider"]).chat_completion(
             model=agent["model"],
             messages=[
-                {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}\\n\\nApproved reusable skills:\\n{skill_context}"},
+                {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}\n\nApproved reusable skills:\n{skill_context}"},
                 {"role": "user", "content": request.task},
             ],
         )
@@ -234,7 +234,7 @@ async def run_workflow(request: WorkflowRunRequest) -> dict:
                 response = await get_provider(agent["provider"]).chat_completion(
                     model=agent["model"],
                     messages=[
-                        {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}\\n\\nApproved reusable skills:\\n{skill_context}"},
+                        {"role": "system", "content": f"You are {agent['name']}, a specialist {agent['role']}. Follow these instructions: {agent['instructions']}\n\nApproved reusable skills:\n{skill_context}"},
                         {"role": "user", "content": current_input or "Complete your assigned task."},
                     ],
                 )
@@ -266,7 +266,7 @@ async def draft_skill(request: SkillDraftRequest) -> dict:
         "Design a reusable AI agent skill for this task. Return ONLY valid JSON with exactly "
         "three string fields: name, description, instructions. Do not include executable code, "
         "scripts, shell commands, network actions, secrets or tool permissions. The skill must "
-        "be model guidance only. Limits: name 80 chars, description 300 chars, instructions 6000 chars.\\n\\n"
+        "be model guidance only. Limits: name 80 chars, description 300 chars, instructions 6000 chars.\n\n"
         f"Task: {request.task}"
     )
     try:
