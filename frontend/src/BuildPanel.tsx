@@ -61,7 +61,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   if(!agentName.trim()||!agentRole.trim()||!instructions.trim())return setError('Complete the agent name, role and instructions.');
   if(!selectedModel)return setError('Select a model in Models & providers first.');
   setBusyId('create');setError('');setNotice('');
-  try{const r=await fetch(API+'/api/agents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:agentName,role:agentRole,instructions,provider:agentProvider,model:agentModel})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not create agent.');setAgents(a=>[...a,data]);setAgentName('');setAgentRole('');setInstructions('');setSelectedSkillIds([]);setNotice('Agent created and ready to work.');}
+  try{const r=await fetch(API+'/api/agents',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:agentName,role:agentRole,instructions,provider:agentProvider,model:agentModel,skill_ids:selectedSkillIds})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not create agent.');setAgents(a=>[...a,data]);setAgentName('');setAgentRole('');setInstructions('');setSelectedSkillIds([]);setNotice('Agent created and ready to work.');}
   catch(e){setError(e instanceof Error?e.message:'Could not create agent.');}
   finally{setBusyId('');}
  };
