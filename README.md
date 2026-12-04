@@ -22,7 +22,7 @@ Configure and start LM Studio's Local Server, then run the backend. The API prov
 
 ## Development status
 
-The dashboard shell, voice dictation, FastAPI health endpoint and first LM Studio backend integration are in place. The chat UI is not yet connected to the model API; UI model selection, streaming responses and conversation persistence remain planned.
+The dashboard shell, voice dictation, LM Studio connection diagnostics, model discovery/selection UI and non-streaming assistant chat integration are in place. Streaming responses, persistent conversation history, Ollama and cloud providers remain planned.
 
 ## Run locally
 
