@@ -29,5 +29,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ./backend
+      - run: pip install -e "./backend[dev]"
       - run: python -m compileall -q backend/app
+      - run: pytest -q backend/tests
