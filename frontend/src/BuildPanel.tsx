@@ -18,6 +18,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const [skillTask,setSkillTask]=useState('');
  const [skillBusy,setSkillBusy]=useState(false);
  const [selectedSkillIds,setSelectedSkillIds]=useState<string[]>([]);
+ const [pendingSkillAgents,setPendingSkillAgents]=useState<Record<string,string>>({});
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -51,7 +52,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   finally{setSkillBusy(false);}
  };
  const approveSkill=async(id:string)=>{
-  try{const r=await fetch(API+'/api/skills/'+id+'/approve',{method:'POST'});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not approve skill.');setSkills(old=>old.map(skill=>skill.id===id?data:skill));setNotice('Skill approved. It can now be assigned to an agent through the API.');}
+  try{const agentId=pendingSkillAgents[id];const r=await fetch(API+'/api/skills/'+id+'/approve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(agentId?{agent_id:agentId}:{})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not approve skill.');setSkills(old=>old.map(skill=>skill.id===id?data:skill));if(agentId){setAgents(old=>old.map(agent=>agent.id===agentId?{...agent,skill_ids:[...(agent.skill_ids||[]),id]}:agent));setPendingSkillAgents(old=>{const next={...old};delete next[id];return next;});}setNotice(agentId?'Skill approved and assigned to the requesting agent.':'Skill approved. It is now available for agent assignment.');}
   catch(e){setError(e instanceof Error?e.message:'Could not approve skill.');}
  };
  useEffect(()=>{void loadAgents();void loadSkills();},[]);
@@ -71,8 +72,14 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  };
  const runAgent=async(agent:Agent)=>{
   if(!task[agent.id]?.trim())return setError('Enter a task for '+agent.name+'.');
+  if(task[agent.id].trim().length<10)return setError('Enter at least 10 characters so the agent can check its required capabilities.');
   setBusyId(agent.id);setError('');setNotice('');
-  try{const r=await fetch(API+'/api/agents/'+agent.id+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:task[agent.id]})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Agent run failed.');setAgentResults(x=>({...x,[agent.id]:data.result||'(No response text returned)'}));}
+  try{
+   const prepare=await fetch(API+'/api/agents/'+agent.id+'/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:task[agent.id]})});
+   const readiness=await prepare.json();if(!prepare.ok)throw new Error(readiness.detail||'Could not check agent capabilities.');
+   if(readiness.status==='skill_draft_pending_approval'){const draft=readiness.draft;setSkills(old=>[draft,...old.filter(skill=>skill.id!==draft.id)]);setPendingSkillAgents(old=>({...old,[draft.id]:agent.id}));setNotice(agent.name+' needs a new capability. Review and approve the generated skill before running this task.');return;}
+   const r=await fetch(API+'/api/agents/'+agent.id+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task:task[agent.id]})});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Agent run failed.');setAgentResults(x=>({...x,[agent.id]:data.result||'(No response text returned)'}));
+  }
   catch(e){setError(e instanceof Error?e.message:'Agent run failed.');}
   finally{setBusyId('');}
  };
