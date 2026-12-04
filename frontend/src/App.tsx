@@ -20,7 +20,10 @@ export default function App() {
   const [active, setActive] = useState('Overview');
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([{ role: 'assistant', content: "Welcome to TomOS AI Command Centre. Connect LM Studio in Models & providers, then choose a loaded model to start chatting locally." }]);
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try { const saved = localStorage.getItem('tomos-chat-history'); return saved ? JSON.parse(saved) as Message[] : [{ role: 'assistant', content: 'Welcome to TomOS AI Command Centre. Select a model from any connected provider to start chatting.' }]; }
+    catch { return [{ role: 'assistant', content: 'Welcome to TomOS AI Command Centre. Select a model from any connected provider to start chatting.' }]; }
+  });
   const [apiStatus, setApiStatus] = useState('Checking');
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('tomos-selected-model') || '');
   const [sending, setSending] = useState(false);
@@ -34,6 +37,7 @@ export default function App() {
       .catch(() => setApiStatus('Backend not connected'));
   }, []);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
+  useEffect(() => { localStorage.setItem('tomos-chat-history', JSON.stringify(messages.slice(-100))); }, [messages]);
   useEffect(() => { const sync = (event: Event) => setSelectedModel((event as CustomEvent<string>).detail || ''); window.addEventListener('tomos-model-selected', sync); return () => window.removeEventListener('tomos-model-selected', sync); }, []);
 
   const toggleVoice = () => {
@@ -55,22 +59,40 @@ export default function App() {
 
   const send = async () => {
     const text = input.trim(); if (!text || sending) return;
-    if (!selectedModel) { setMessages(m => [...m, { role: 'user', content: text }, { role: 'assistant', content: 'Choose a loaded model in Models & providers before starting a local AI chat.' }]); setInput(''); return; }
+    if (!selectedModel) { setMessages(m => [...m, { role: 'user', content: text }, { role: 'assistant', content: 'Choose a loaded model in Models & providers before starting an AI chat.' }]); setInput(''); return; }
     const [provider, model] = selectedModel.includes('::') ? selectedModel.split('::', 2) : ['lm-studio', selectedModel];
     const history = [...messages, { role: 'user' as const, content: text }];
-    setMessages(history); setInput(''); setSending(true);
+    setMessages([...history, { role: 'assistant', content: '' }]); setInput(''); setSending(true);
     try {
-      const response = await fetch((import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000') + '/api/chat', {
+      const response = await fetch((import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000') + '/api/chat/stream', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ provider, model, messages: history.map(message => ({ role: message.role, content: message.content })) }),
       });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.detail || 'The local model request failed.');
-      const answer = payload.choices?.[0]?.message?.content;
-      if (typeof answer !== 'string' || !answer.trim()) throw new Error('The model returned an empty response.');
-      setMessages(current => [...current, { role: 'assistant', content: answer }]);
-    } catch (error) { setMessages(current => [...current, { role: 'assistant', content: error instanceof Error ? error.message : 'Unable to contact the local model.' }]); }
-    finally { setSending(false); }
+      if (!response.ok) { const payload = await response.json().catch(() => ({})); throw new Error(payload.detail || 'The model request failed.'); }
+      if (!response.body) throw new Error('This browser does not support streaming responses.');
+      const reader = response.body.getReader(); const decoder = new TextDecoder();
+      let buffer = '', answer = '', finished = false;
+      while (!finished) {
+        const { value, done } = await reader.read(); if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/); buffer = frames.pop() || '';
+        for (const frame of frames) {
+          const data = frame.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
+          if (!data) continue;
+          if (data === '[DONE]') { finished = true; break; }
+          const event = JSON.parse(data);
+          if (event.error) throw new Error(event.error);
+          if (typeof event.token === 'string') {
+            answer += event.token;
+            setMessages(current => current.map((message, index) => index === current.length - 1 ? { ...message, content: answer } : message));
+          }
+        }
+      }
+      if (!answer.trim()) throw new Error('The model returned an empty response.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to contact the selected model.';
+      setMessages(current => current.map((item, index) => index === current.length - 1 ? { ...item, content: message } : item));
+    } finally { setSending(false); }
   };
 
   return <div className="app-shell">
