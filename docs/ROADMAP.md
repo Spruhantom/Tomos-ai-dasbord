@@ -31,20 +31,20 @@
 - [x] Drag-and-drop reordering on the linear workflow canvas
 - [ ] Branching and conditional nodes
 - [ ] Persistent shared agent/workflow storage
-- [ ] Agent skill registry with reusable, versioned skills
-- [ ] AI-generated skill creation when an agent lacks a required capability
+- [x] Persistent SQLite registry for reusable instruction-only agent skills
+- [x] AI-generated skill draft endpoint for missing capabilities, pending explicit approval
 - [ ] Skill validation pipeline: schema checks, tests, sandboxed dry runs and security review
-- [ ] User approval before enabling newly generated skills or granting external/tool permissions
+- [x] Explicit user approval required before activating a generated skill (no tool permissions are granted)
 - [ ] Agent permission scopes, tool access and multi-agent handoffs
 
 ## Milestone 5 — Self-extending agent skills
-- [ ] Detect when an assigned task needs a skill that is not present in the approved skill registry
-- [ ] Ask the selected AI model to draft a skill specification and implementation from the task requirements
+- [ ] Detect automatically when an assigned task needs a skill that is not present in the approved skill registry
+- [x] Ask the selected AI model to draft a structured, instruction-only skill specification from task requirements
 - [ ] Validate generated skills against a defined schema, required tests and policy/security checks
 - [ ] Run generated skills in an isolated, least-privilege sandbox with resource limits
 - [ ] Show the proposed skill, permissions, test results and intended effects for user review
 - [ ] Require explicit approval before saving, activating or allowing a generated skill to access tools/data
-- [ ] Store approved skills with versions, provenance, audit history, rollback and disable controls
+- [ ] Add skill versioning, provenance, audit history, rollback and disable controls
 - [ ] Reuse approved skills across agents; do not silently rewrite or self-grant permissions to existing skills
 
 ## Milestone 6 — Desktop and release
