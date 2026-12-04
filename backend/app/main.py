@@ -75,10 +75,10 @@ async def chat_stream(request: ChatRequest):
                 model=request.model, messages=[message.model_dump() for message in request.messages],
                 temperature=request.temperature,
             ):
-                yield "data: " + json.dumps({"token": token}) + "\\n\\n"
-            yield "data: [DONE]\\n\\n"
+                yield "data: " + json.dumps({"token": token}) + "\n\n"
+            yield "data: [DONE]\n\n"
         except (ProviderError, LMStudioError) as exc:
-            yield "data: " + json.dumps({"error": str(exc)}) + "\\n\\n"
+            yield "data: " + json.dumps({"error": str(exc)}) + "\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
