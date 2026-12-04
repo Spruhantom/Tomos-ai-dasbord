@@ -16,7 +16,8 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const [agents,setAgents]=useState<Agent[]>([]);
  const [skills,setSkills]=useState<Skill[]>([]);
  const [skillTask,setSkillTask]=useState('');
- const [skillBusy,setSkillBusy]=useState(false);\n const [selectedSkillIds,setSelectedSkillIds]=useState<string[]>([]);
+ const [skillBusy,setSkillBusy]=useState(false);
+ const [selectedSkillIds,setSelectedSkillIds]=useState<string[]>([]);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
