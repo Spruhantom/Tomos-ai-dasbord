@@ -30,7 +30,8 @@
 - [x] Browser-local workflow definitions and run history
 - [x] Drag-and-drop reordering on the linear workflow canvas
 - [x] Conditional branch nodes with deterministic text matching, true/false routing and explicit end-of-branch steps
-- [x] Workflow execution trace UI with per-step duration, output inspection and branch decision details (shown after run completion)
+- [x] Workflow execution trace UI with per-step duration, output inspection and branch decision details
+- [x] Server-sent events for live node-started, node-completed, workflow-completed and error events
 - [x] Persistent SQLite storage for agent profiles
 - [x] Persistent shared workflow definitions and run history using the backend SQLite workspace
 - [x] Persistent SQLite registry for reusable instruction-only agent skills
