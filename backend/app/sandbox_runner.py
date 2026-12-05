@@ -15,6 +15,7 @@ import tempfile
 import platform
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -331,7 +332,7 @@ class SandboxRunner:
             raise SandboxUnavailable("Workspace directory is unavailable.")
         workspace = candidate
         profile = self._runtime_profile(runtime)
-        command = [self._bwrap, "--die-with-parent", "--new-session", "--unshare-all",
+        command = [self._bwrap, "--die-with-parent", "--unshare-all",
                    "--clearenv", "--ro-bind", "/usr", "/usr"]
         if profile:
             runtime_path, manifest = profile
@@ -416,17 +417,14 @@ class SandboxRunner:
                 seccomp.close()
                 library.seccomp_release(context)
             raise
-        def child_setup() -> None:
-            self._limits()
-            if job_cgroup is not None:
-                self._attach_cgroup(job_cgroup)
+        launcher = Path(__file__).with_name("sandbox_exec.py")
+        launch_command = [sys.executable, str(launcher), str(job_cgroup or ""), json.dumps(command)]
         process = None
         try:
             process = subprocess.Popen(
-                command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
+                launch_command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,
-                preexec_fn=child_setup, pass_fds=(seccomp.fileno(),) if seccomp is not None else (),
-                start_new_session=True,
+                pass_fds=(seccomp.fileno(),) if seccomp is not None else (),
             )
             last_progress = 0.0
             while True:
