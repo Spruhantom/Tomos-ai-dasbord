@@ -104,8 +104,8 @@ class RuntimeStore:
 class VastRuntimeManager:
     def __init__(self) -> None:
         self.store = RuntimeStore()
-        self._connection: asyncssh.SSHClientConnection | None = None
-        self._listener: asyncssh.SSHListener | None = None
+        self._connection = None
+        self._listener = None
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
 
@@ -263,6 +263,13 @@ class VastRuntimeManager:
         return OpenAIProvider(base_url=f"http://127.0.0.1:{LOCAL_PORT}/v1", api_key=record["api_key"])
 
     async def stop(self) -> None:
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        self._task = None
         await self._close_tunnel()
         if self.store.get():
             self.store.update("stopped")
