@@ -131,7 +131,7 @@ class VastRuntimeManager:
                 raise ValueError("The GGUF file is too large for the selected disk. Increase disk space before deploying.")
             key = await self._ensure_ssh_key()
             token = __import__("secrets").token_urlsafe(36)
-            url = f"https://huggingface.co/{model_id}/resolve/main/{quote(filename, safe="")}"
+            url = f"https://huggingface.co/{model_id}/resolve/main/{quote(filename, safe='')}"
             result = await client.launch_inference_instance(
                 offer_id, disk_gb, model_url=url, api_key=token, onstart=build_onstart_script()
             )
