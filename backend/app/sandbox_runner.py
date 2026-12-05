@@ -674,9 +674,18 @@ class SandboxRunner:
             if not source_read_only or output_dir is None:
                 raise SandboxUnavailable("Windows execution requires an immutable source snapshot and separate output directory.")
             from app.windows_sandbox import WindowsSandboxRunner, WindowsSandboxUnavailable
+            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace),
+                         "status": "started", "platform": "windows", "output_dir": str(output_dir)})
             try:
-                return WindowsSandboxRunner().run(argv, workspace, output_dir, timeout)
+                result = WindowsSandboxRunner().run(argv, workspace, output_dir, timeout)
+                self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace),
+                             "status": "completed", "platform": "windows", "returncode": result.returncode,
+                             "output_dir": str(output_dir)})
+                return result
             except WindowsSandboxUnavailable as exc:
+                self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace),
+                             "status": "failed", "platform": "windows", "error": str(exc)[:1000],
+                             "output_dir": str(output_dir)})
                 raise SandboxUnavailable(str(exc)) from exc
         command = self._command(argv, workspace, runtime=runtime,
                                 source_read_only=source_read_only, output_dir=output_dir)
