@@ -41,7 +41,7 @@ class SkillRegistry:
         cleaned = value.strip()
         if not cleaned or len(cleaned) > maximum:
             raise SkillValidationError(f"{label} must be 1-{maximum} characters.")
-        allowed_controls = {"\\n", "\\t"} if multiline else set()
+        allowed_controls = {"\n", "\t"} if multiline else set()
         if any(ord(char) < 32 and char not in allowed_controls for char in cleaned):
             raise SkillValidationError(f"{label} contains unsupported control characters.")
         return cleaned
@@ -89,7 +89,7 @@ class SkillRegistry:
                 f"SELECT name,instructions FROM skills WHERE status='active' AND id IN ({placeholders})",
                 tuple(skill_ids),
             ).fetchall()
-        return "\\n\\n".join(f"### {row['name']}\\n{row['instructions']}" for row in rows) or "(No approved skills assigned.)"
+        return "\n\n".join(f"### {row['name']}\n{row['instructions']}" for row in rows) or "(No approved skills assigned.)"
 
     def approve(self, skill_id: str) -> dict:
         with self._connect() as db:
