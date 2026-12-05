@@ -307,7 +307,8 @@ def test_full_rootfs_requires_digest_and_rejects_symlinks(tmp_path, monkeypatch)
     monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main")
 
     def write_signed(manifest):
-        _attach_test_provenance(image, manifest)
+        if "rootfs_sha256" in manifest:
+            _attach_test_provenance(image, manifest)
         payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
         signed = dict(manifest)
         signed["signature"] = base64.b64encode(private_key.sign(payload)).decode()
