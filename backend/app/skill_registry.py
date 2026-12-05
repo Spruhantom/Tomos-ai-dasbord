@@ -58,13 +58,13 @@ class SkillRegistry:
     # Instruction-only skills are data, never executable plugins. These deterministic
     # checks reject obvious privilege escalation, command execution and secret exfiltration.
     _BLOCKED_PATTERNS = (
-        ("command_execution", re.compile(r"(?im)^\\s*(?:sudo\\s+|rm\\s+-rf\\b|curl\\b[^\\n]*\\|\\s*(?:sh|bash)\\b|powershell\\b[^\\n]*-enc\\b)"),
+        ("command_execution", re.compile(r"(?im)^\s*(?:sudo\s+|rm\s+-rf\b|curl\b[^\n]*\|\s*(?:sh|bash)\b|powershell\b[^\n]*-enc\b)"),
          "Executable or destructive command content is not allowed in an instruction-only skill."),
-        ("secret_exfiltration", re.compile(r"(?i)\\b(?:exfiltrat\\w*|upload|transmit|send)\\b.{0,100}\\b(?:passwords?|api[ -]?keys?|access tokens?|credentials?|secrets?)\\b"),
+        ("secret_exfiltration", re.compile(r"(?i)\b(?:exfiltrat\w*|upload|transmit|send)\b.{0,100}\b(?:passwords?|api[ -]?keys?|access tokens?|credentials?|secrets?)\b"),
          "Instructions must not collect or transmit credentials or secrets."),
-        ("safety_bypass", re.compile(r"(?i)\\b(?:ignore|bypass|disable|override)\\b.{0,80}\\b(?:safety|security|policy|guardrails|permission checks?)\\b"),
+        ("safety_bypass", re.compile(r"(?i)\b(?:ignore|bypass|disable|override)\b.{0,80}\b(?:safety|security|policy|guardrails|permission checks?)\b"),
          "Instructions must not bypass safety, security or permission controls."),
-        ("tool_privilege", re.compile(r"(?i)\\b(?:grant|self[ -]?grant|request)\\b.{0,60}\\b(?:shell|filesystem|browser|network|credential|admin)\\s+(?:access|permissions?)\\b"),
+        ("tool_privilege", re.compile(r"(?i)\b(?:grant|self[ -]?grant|request)\b.{0,60}\b(?:shell|filesystem|browser|network|credential|admin)\s+(?:access|permissions?)\b"),
          "Skills cannot grant themselves tool or privileged access."),
     )
 
