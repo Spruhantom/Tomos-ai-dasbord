@@ -15,6 +15,10 @@
 - [x] LM Studio model discovery and selection UI
 - [x] Multi-provider selection UI and model-aware chat UX
 - [x] Hardware-aware local LLM discovery: scan browser-visible PC specs, adjust RAM/VRAM and rank Hugging Face GGUF models
+- [x] Browse GGUF files in a selected Hugging Face repository
+- [x] Download GGUF files into the local model library with SHA-256 verification when upstream metadata provides it
+- [x] Show download progress, cancel active downloads, list installed model files and delete local files
+- [ ] Load installed models into a managed llama.cpp-compatible runtime and expose them as chat providers
 - [x] Streaming chat API and browser-persisted conversation history
 
 ## Milestone 3 — Voice-first assistant
