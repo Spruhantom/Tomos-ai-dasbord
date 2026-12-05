@@ -3,7 +3,8 @@ import ModelsPanel from './ModelsPanel';
 import BuildPanel from './BuildPanel';
 import MemoryVault from './MemoryVault';
 import HereticPanel from './HereticPanel';
-import { Activity, AudioLines, Bot, BookOpen, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu, Play, Download } from 'lucide-react';
+import CodingWorkspacePanel from './CodingWorkspace';
+import { Activity, AudioLines, Bot, BookOpen, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu, Play, Download, Code2 } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; content: string };
 type SpeechRecognitionLike = {
@@ -17,7 +18,7 @@ const fortyBars = Array.from({ length: 40 }, (_, index) => index);
 
 const nav = [
   { label: 'Workspace', items: [{ name: 'Overview', icon: LayoutDashboard }, { name: 'AI Assistant', icon: Bot }, { name: 'Voice centre', icon: Headphones }] },
-  { label: 'Build', items: [{ name: 'Workflows', icon: Workflow }, { name: 'AI agents', icon: Boxes }, { name: 'Documents', icon: FileText }, { name: 'Memory Vault', icon: BookOpen }, { name: 'Heretic tools', icon: Cpu }] },
+  { label: 'Build', items: [{ name: 'Workflows', icon: Workflow }, { name: 'AI agents', icon: Boxes }, { name: 'Documents', icon: FileText }, { name: 'Memory Vault', icon: BookOpen }, { name: 'Heretic tools', icon: Cpu }, { name: 'Coding Workspace', icon: Code2 }] },
   { label: 'System', items: [{ name: 'Models & providers', icon: BrainCircuit }, { name: 'Settings', icon: Settings2 }] },
 ];
 
@@ -217,7 +218,7 @@ export default function App() {
       <div className="content">
         <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> YOUR INTELLIGENCE HUB</div><h1>{active === 'Overview' ? 'Your command centre.' : active + '.'}</h1><p>One workspace for your ideas, AI models and everyday workflows.</p></div><button className="date-chip"><Activity size={15}/> System overview</button></section>
         {active === "Models & providers" && <ModelsPanel />}
-        {active === "Heretic tools" && <HereticPanel />}
+        {active === "Heretic tools" && <HereticPanel />}\n        {active === "Coding Workspace" && <CodingWorkspacePanel selectedModel={selectedModel} />}
         {active === "Memory Vault" && <MemoryVault messages={messages} includeContext={includeVaultContext} onIncludeContextChange={setIncludeVaultContext} selectedModel={selectedModel} />}
         {(active === "Workflows" || active === "AI agents") && <BuildPanel mode={active === "Workflows" ? "workflows" : "agents"} selectedModel={selectedModel} />}
         {(active === "AI Assistant" || active === "Voice centre") && <section className={`ai-cockpit ${active === 'Voice centre' ? 'voice-cockpit' : ''}`}>
