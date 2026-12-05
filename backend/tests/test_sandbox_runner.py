@@ -125,7 +125,7 @@ def test_audit_log_is_checked_before_untrusted_process_starts(tmp_path, monkeypa
         raise AssertionError("sandbox process started before audit preflight")
 
     monkeypatch.setattr(runner, "_audit", audit_failure)
-    monkeypatch.setattr("app.sandbox_runner.subprocess.run", process_must_not_start)
+    monkeypatch.setattr("app.sandbox_runner.subprocess.Popen", process_must_not_start)
     with pytest.raises(SandboxUnavailable, match="audit log"):
         runner.run(["pytest", "-q"], workspace, timeout=10)
 
