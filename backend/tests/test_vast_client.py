@@ -29,7 +29,7 @@ def test_offer_query_applies_price_vram_and_verified_filters(monkeypatch):
     query = captured["json"]
     assert query["verified"] == {"eq": True}
     assert query["rentable"] == {"eq": True}
-    assert query["gpu_ram"] == {"gte": 24}
+    assert query["gpu_ram"] == {"gte": 24576}
     assert query["dph_total"] == {"lte": 1.5}
     assert offers[0]["id"] == 10
     assert "private_field" not in offers[0]

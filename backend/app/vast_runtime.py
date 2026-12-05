@@ -7,6 +7,7 @@ import re
 import sqlite3
 import stat
 import time
+from urllib.parse import quote
 from pathlib import Path
 from typing import Any
 
@@ -122,16 +123,23 @@ class VastRuntimeManager:
             model_id = _safe_model_id(model_id)
             filename = _safe_filename(filename)
             catalogue = await client.list_model_files(model_id)
-            if filename not in {item["filename"] for item in catalogue}:
+            selected = next((item for item in catalogue if item["filename"] == filename), None)
+            if selected is None:
                 raise ValueError("The selected GGUF file is not listed in that public Hugging Face repository.")
+            size_bytes = selected.get("size_bytes")
+            if size_bytes and int(size_bytes) > max(1, disk_gb - 10) * 1024**3:
+                raise ValueError("The GGUF file is too large for the selected disk. Increase disk space before deploying.")
             key = await self._ensure_ssh_key()
             token = __import__("secrets").token_urlsafe(36)
-            url = f"https://huggingface.co/{model_id}/resolve/main/{filename}"
+            url = f"https://huggingface.co/{model_id}/resolve/main/{quote(filename, safe="")}"
             result = await client.launch_inference_instance(
                 offer_id, disk_gb, model_url=url, api_key=token, onstart=build_onstart_script()
             )
-            instance_id = result.get("new_contract")
-            if not isinstance(instance_id, int) or instance_id <= 0:
+            try:
+                instance_id = int(result.get("new_contract"))
+            except (TypeError, ValueError) as exc:
+                raise RuntimeErrorSafe("Vast.ai did not return a valid instance ID.") from exc
+            if instance_id <= 0:
                 raise RuntimeErrorSafe("Vast.ai did not return a valid instance ID.")
             self.store.save(instance_id=instance_id, model_id=model_id, filename=filename, api_key=token, status="provisioning")
             try:
@@ -196,7 +204,7 @@ class VastRuntimeManager:
                         try:
                             self._connection = await asyncssh.connect(
                                 address[0], port=address[1], username="root", client_keys=[key],
-                                login_timeout=12,
+                                known_hosts=os.getenv("TOMOS_VAST_KNOWN_HOSTS", str(Path.home() / ".ssh" / "known_hosts")),\n                                login_timeout=12,
                             )
                             self._listener = await self._connection.forward_local_port(
                                 "127.0.0.1", LOCAL_PORT, "127.0.0.1", REMOTE_PORT

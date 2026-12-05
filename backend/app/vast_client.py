@@ -43,11 +43,11 @@ class VastAIClient:
         return payload if isinstance(payload, dict) else {"data": payload}
 
     async def search_offers(self, gpu_name: str = "", min_vram_gb: float = 0, max_hourly_usd: float = 2, limit: int = 20) -> list[dict[str, Any]]:
-        query: dict[str, Any] = {"verified": {"eq": True}, "rentable": {"eq": True}, "type": "on-demand", "order": [["dph_total", "asc"]], "limit": limit}
+        query: dict[str, Any] = {"verified": {"eq": True}, "rentable": {"eq": True}, "type": "ondemand", "order": [["dph_total", "asc"]], "limit": limit}
         if gpu_name.strip():
             query["gpu_name"] = {"eq": gpu_name.strip()[:80]}
         if min_vram_gb > 0:
-            query["gpu_ram"] = {"gte": min_vram_gb}
+            query["gpu_ram"] = {"gte": int(min_vram_gb * 1024)}
         if max_hourly_usd > 0:
             query["dph_total"] = {"lte": max_hourly_usd}
         payload = await self._request("POST", "/bundles/", json=query)

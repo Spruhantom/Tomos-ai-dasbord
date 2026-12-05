@@ -26,7 +26,7 @@
 - [x] Search verified, rentable on-demand GPU offers with VRAM and hourly price filters
 - [x] Require explicit confirmation and re-check the price ceiling before provisioning
 - [x] List, start, stop and destroy Vast.ai instances with explicit confirmation
-- [ ] Deploy a managed remote inference server and connect rented GPU instances to TomOS chat
+- [x] Deploy a managed llama.cpp CUDA server from a selected public GGUF repository on a new Vast.ai GPU instance\n- [x] Keep the inference listener private and route backend chat traffic through an SSH port-forward\n- [x] Expose a ready Vast.ai runtime as a selectable provider in unified chat\n- [ ] Add user-facing SSH host-key trust onboarding and reconnect recovery after backend restarts
 
 ## Milestone 3 — Voice-first assistant
 - [x] Add a downloadable catalogue of optional offline speech engines/models (Moonshine Voice, Whisper.cpp Tiny and VOSK Small)
