@@ -14,8 +14,9 @@ import hashlib
 import hmac
 import base64
 import binascii
-import base64
-import binascii
+import shutil
+import urllib.request
+import urllib.error
 import stat
 import tempfile
 import platform
@@ -382,6 +383,31 @@ class SandboxRunner:
                 actual_digest = self._rootfs_sha256(image_root)
                 if actual_digest != expected_digest:
                     raise ValueError("Runtime rootfs SHA-256 does not match its manifest.")
+                provenance_name = manifest.get("provenance", "provenance.json")
+                if provenance_name != "provenance.json":
+                    raise ValueError("Runtime provenance path must be provenance.json.")
+                provenance_path = root / provenance_name
+                if provenance_path.is_symlink() or not provenance_path.is_file():
+                    raise ValueError("Runtime provenance statement is missing or symlinked.")
+                provenance_bytes = provenance_path.read_bytes()
+                provenance_digest = manifest.get("provenance_sha256")
+                if not isinstance(provenance_digest, str) or hashlib.sha256(provenance_bytes).hexdigest() != provenance_digest:
+                    raise ValueError("Runtime provenance SHA-256 does not match its manifest.")
+                statement = json.loads(provenance_bytes)
+                if not isinstance(statement, dict) or statement.get("predicateType") != "https://slsa.dev/provenance/v1":
+                    raise ValueError("Runtime provenance is not a SLSA v1 statement.")
+                subjects = statement.get("subject")
+                if not isinstance(subjects, list) or not any(
+                    isinstance(subject, dict) and isinstance(subject.get("digest"), dict)
+                    and subject["digest"].get("sha256") == expected_digest for subject in subjects
+                ):
+                    raise ValueError("SLSA provenance does not identify this rootfs digest.")
+                builder_id = statement.get("predicate", {}).get("runDetails", {}).get("builder", {}).get("id")
+                trusted_builders = {item.strip() for item in os.getenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "").split(",") if item.strip()}
+                if not isinstance(builder_id, str) or not trusted_builders or builder_id not in trusted_builders:
+                    raise ValueError("Runtime provenance builder is not trusted.")
+                if manifest.get("builder_id") != builder_id:
+                    raise ValueError("Runtime manifest builder does not match its provenance.")
                 for mountpoint in ("proc", "dev", "tmp"):
                     if not (image_root / mountpoint).is_dir():
                         raise ValueError("Runtime rootfs is missing /" + mountpoint)
@@ -559,14 +585,128 @@ class SandboxRunner:
         except (OSError, ImportError) as exc:
             raise SandboxUnavailable("Could not write or verify the sandbox audit log.") from exc
 
+    @staticmethod
+    def _prepare_source_snapshot(source: Path, snapshot: Path, max_bytes: int = 1024 * 1024 * 1024) -> None:
+        total = 0
+        for current, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
+            current_path = Path(current)
+            for name in list(dirnames) + filenames:
+                item = current_path / name
+                info = item.lstat()
+                if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                    raise SandboxUnavailable("Source snapshot rejects symbolic links and special files.")
+                if stat.S_ISREG(info.st_mode):
+                    if info.st_nlink > 1:
+                        raise SandboxUnavailable("Source snapshot rejects hard-linked files.")
+                    total += info.st_size
+                    if total > max_bytes:
+                        raise SandboxUnavailable("Source snapshot exceeds the 1 GiB safety limit.")
+        shutil.copytree(source, snapshot, symlinks=False, copy_function=shutil.copy2)
+
+    def rotate_audit_log(self) -> dict:
+        """Verify and rotate the current signed segment, anchoring it remotely when configured."""
+        key = self._audit_key()
+        if key is None:
+            raise SandboxUnavailable("Audit rotation requires TOMOS_AUDIT_HMAC_KEY.")
+        import fcntl
+        try:
+            with self.audit_path.open("a+", encoding="utf-8") as stream:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+                stream.seek(0)
+                raw = stream.read().encode("utf-8")
+                previous_mac = ""
+                for line_number, line in enumerate(raw.decode("utf-8").splitlines(), start=1):
+                    record = json.loads(line)
+                    integrity = record.pop("integrity", None)
+                    if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256" or integrity.get("prev") != previous_mac:
+                        raise SandboxUnavailable("Audit rotation refused: chain is invalid at line " + str(line_number))
+                    expected = hmac.new(key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(record), hashlib.sha256).hexdigest()
+                    if not isinstance(integrity.get("mac"), str) or not hmac.compare_digest(integrity["mac"], expected):
+                        raise SandboxUnavailable("Audit rotation refused: authentication failed at line " + str(line_number))
+                    previous_mac = integrity["mac"]
+                if not raw:
+                    raise SandboxUnavailable("Audit rotation refused: current segment is empty.")
+                segment_digest = hashlib.sha256(raw).hexdigest()
+                anchor_url = os.getenv("TOMOS_AUDIT_ANCHOR_URL", "").strip()
+                anchor_required = os.getenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "0") == "1"
+                if anchor_url:
+                    from urllib.parse import urlparse
+                    if urlparse(anchor_url).scheme != "https":
+                        raise SandboxUnavailable("Audit anchor endpoint must use HTTPS.")
+                    payload = json.dumps({"algorithm": "SHA-256", "segment_sha256": segment_digest,
+                                          "final_hmac": previous_mac, "bytes": len(raw),
+                                          "timestamp": time.time()}, sort_keys=True).encode()
+                    headers = {"Content-Type": "application/json"}
+                    token = os.getenv("TOMOS_AUDIT_ANCHOR_TOKEN", "").strip()
+                    if token:
+                        headers["Authorization"] = "Bearer " + token
+                    request = urllib.request.Request(anchor_url, data=payload, headers=headers, method="POST")
+                    try:
+                        with urllib.request.urlopen(request, timeout=10) as response:
+                            if not 200 <= response.status < 300:
+                                raise SandboxUnavailable("External audit anchor rejected the segment.")
+                    except (OSError, urllib.error.URLError) as exc:
+                        raise SandboxUnavailable("External audit anchoring failed; log was not rotated.") from exc
+                elif anchor_required:
+                    raise SandboxUnavailable("External audit anchoring is required but TOMOS_AUDIT_ANCHOR_URL is missing.")
+                archived = self.audit_path.with_name(
+                    self.audit_path.stem + "." + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "." + uuid.uuid4().hex[:8] + self.audit_path.suffix
+                )
+                os.replace(self.audit_path, archived)
+                checkpoint = {"event": "segment_checkpoint", "previous_segment": archived.name,
+                              "previous_segment_sha256": segment_digest, "previous_final_hmac": previous_mac,
+                              "timestamp": time.time()}
+                mac = hmac.new(key, bytes([10]) + self._audit_payload(checkpoint), hashlib.sha256).hexdigest()
+                checkpoint["integrity"] = {"alg": "HMAC-SHA256", "prev": "", "mac": mac}
+                self.audit_path.touch(mode=0o600)
+                self.audit_path.write_text(json.dumps(checkpoint, sort_keys=True) + "\\n", encoding="utf-8")
+                self.audit_path.chmod(0o600)
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                return {"rotated": True, "archive": str(archived), "segment_sha256": segment_digest,
+                        "anchored": bool(anchor_url)}
+        except SandboxUnavailable:
+            raise
+        except (OSError, ValueError, TypeError, json.JSONDecodeError, ImportError) as exc:
+            raise SandboxUnavailable("Could not safely rotate the sandbox audit log: " + str(exc)) from exc
+
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
-            runtime: str | None = None, cancel_event=None, progress_callback=None) -> subprocess.CompletedProcess:
+            runtime: str | None = None, cancel_event=None, progress_callback=None,
+            read_only_source: bool = False, output_dir: Path | None = None) -> subprocess.CompletedProcess:
+        if platform.system() == "Windows":
+            from app.windows_sandbox import WindowsSandboxRunner
+            return WindowsSandboxRunner(self.audit_path.parent).run(
+                argv, workspace, timeout=timeout, read_only_source=read_only_source, output_dir=output_dir
+            )
         state = self.status()
         if not state["ready"]:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
-        command = self._command(argv, workspace, runtime=runtime)
+        snapshot_context = None
+        execution_workspace = workspace
+        if read_only_source:
+            if output_dir is None:
+                raise SandboxUnavailable("Read-only source mode requires a separate output directory.")
+            original = workspace.absolute()
+            output = output_dir.absolute()
+            if output == original or original in output.parents or output in original.parents:
+                raise SandboxUnavailable("Sandbox output directory must be separate from the source workspace.")
+            if output.is_symlink():
+                raise SandboxUnavailable("Sandbox output directory cannot be a symbolic link.")
+            output.mkdir(parents=True, exist_ok=True)
+            snapshot_context = tempfile.TemporaryDirectory(prefix="tomos-source-snapshot-")
+            execution_workspace = Path(snapshot_context.name) / "source"
+            try:
+                self._prepare_source_snapshot(original, execution_workspace)
+            except Exception:
+                snapshot_context.cleanup()
+                raise
+        command = self._command(argv, execution_workspace, runtime=runtime)
+        if read_only_source:
+            marker = command.index("--")
+            workspace_marker = command.index("--bind", 0, marker)
+            command[workspace_marker:workspace_marker + 2] = ["--ro-bind", str(execution_workspace), "/workspace"]
+            command[workspace_marker + 2:workspace_marker + 2] = ["--bind", str(output), "/output"]
         seccomp = self._seccomp_filter()
         if seccomp is not None:
             marker = command.index("--")
@@ -675,6 +815,8 @@ class SandboxRunner:
                 process.communicate()
             raise
         finally:
+            if snapshot_context is not None:
+                snapshot_context.cleanup()
             if job_cgroup is not None:
                 try:
                     self._kill_cgroup(job_cgroup)
