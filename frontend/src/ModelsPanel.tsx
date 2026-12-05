@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, Boxes, BrainCircuit, Check, RefreshCw, Sparkles } from 'lucide-react';
+import { Activity, Boxes, BrainCircuit, Check, RefreshCw, Sparkles, Download, ExternalLink } from 'lucide-react';
 
 type Model = { id: string; owned_by?: string };
 type Provider = { id: string; name: string; connected: boolean; models: Model[]; error?: string | null };
@@ -43,5 +43,14 @@ export default function ModelsPanel() {
    <div className="model-footer">Selected: <b>{chosen?.name||'No provider'} / {modelId||'No model'}</b></div>
   </div>
   <div className="provider-help"><Sparkles size={17}/><div><b>Provider setup</b><p>LM Studio: start its Local Server. Ollama: run <code>ollama pull llama3.2</code>. OpenAI: set OPENAI_API_KEY in the backend environment and restart the API. Never put API keys in frontend settings.</p></div></div>
+  <div className="voice-module-section">
+   <div className="voice-module-heading"><div><div className="eyebrow"><Sparkles size={13}/> OFFLINE VOICE OPTIONS</div><h2>Voice-to-text modules</h2><p>Free engines and model downloads. They run locally after setup; live cockpit integration is the next development step.</p></div><span className="beta-tag">OPTIONAL DOWNLOADS</span></div>
+   <div className="voice-module-grid">
+    <article className="voice-module-card recommended"><div className="voice-module-top"><span className="voice-module-icon"><Activity size={19}/></span><span className="connection-pill">RECOMMENDED</span></div><h3>Moonshine Voice · Tiny Streaming</h3><p>Low-latency English speech recognition that can produce partial text while you speak. Runs on-device, with no API key or cloud service.</p><div className="voice-module-meta"><span>34M parameters</span><span>MIT licence</span><span>English</span></div><div className="voice-module-actions"><a href="https://pypi.org/project/moonshine-voice/" target="_blank" rel="noreferrer"><Download size={14}/> Get module <ExternalLink size={12}/></a><code>pip install moonshine-voice</code></div><small>Install the runtime package; it fetches the selected model on first use. <a href="https://moonshine-voice.readthedocs.io/" target="_blank" rel="noreferrer">Setup guide</a></small></article>
+    <article className="voice-module-card"><div className="voice-module-top"><span className="voice-module-icon"><BrainCircuit size={19}/></span><span className="module-size">75 MiB</span></div><h3>Whisper.cpp · Tiny</h3><p>Compact multilingual speech model for a broad range of languages. A useful fallback where language flexibility matters more than streaming partials.</p><div className="voice-module-meta"><span>Multilingual</span><span>MIT</span><span>CPU capable</span></div><div className="voice-module-actions"><a href="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin" target="_blank" rel="noreferrer"><Download size={14}/> Download model <ExternalLink size={12}/></a></div><small>Requires the <a href="https://github.com/ggml-org/whisper.cpp" target="_blank" rel="noreferrer">whisper.cpp runtime</a>.</small></article>
+    <article className="voice-module-card"><div className="voice-module-top"><span className="voice-module-icon"><Activity size={19}/></span><span className="module-size">~40 MB</span></div><h3>VOSK · Small English</h3><p>Very lightweight offline recogniser for modest CPUs. This listed small English model is US English, not a British English model.</p><div className="voice-module-meta"><span>English (US)</span><span>Apache 2.0</span><span>CPU / offline</span></div><div className="voice-module-actions"><a href="https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip" target="_blank" rel="noreferrer"><Download size={14}/> Download model <ExternalLink size={12}/></a></div><small>Requires the <a href="https://github.com/alphacep/vosk-api" target="_blank" rel="noreferrer">VOSK runtime</a>.</small></article>
+   </div>
+   <p className="voice-module-footnote">Downloads are hosted by their upstream projects. Check each project's current licence and hardware requirements before installation. TomOS does not upload microphone audio to these providers.</p>
+  </div>
  </section>;
 }
