@@ -1,0 +1,105 @@
+import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from app.coding_jobs import CodingJobManager
+
+
+class FakeSandbox:
+    _runtime_root = None
+
+    def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+        if progress_callback:
+            progress_callback(1.2)
+        if cancel_event and cancel_event.is_set():
+            raise RuntimeError("cancelled")
+        return subprocess.CompletedProcess(command, 0, "ok", "")
+
+
+def fake_workspace(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    meta = tmp_path / "coding-workspaces.json"
+    meta.touch()
+    return SimpleNamespace(
+        meta=meta,
+        sandbox=FakeSandbox(),
+        _get=lambda workspace_id: ({"id": workspace_id}, root),
+    )
+
+
+def test_job_history_persists_completed_checks(tmp_path):
+    manager = CodingJobManager(fake_workspace(tmp_path))
+    job = manager.start("workspace-1", "pytest", True)
+    for _ in range(100):
+        job = manager.get(job["id"])
+        if job["status"] in {"succeeded", "failed"}:
+            break
+        import time
+        time.sleep(0.01)
+    assert job["status"] == "succeeded"
+    assert job["stdout"] == "ok"
+    assert manager.history("workspace-1")[0]["id"] == job["id"]
+
+
+def test_job_requires_explicit_approval(tmp_path):
+    manager = CodingJobManager(fake_workspace(tmp_path))
+    with pytest.raises(ValueError, match="approval"):
+        manager.start("workspace-1", "pytest", False)
+
+
+def test_job_history_marks_running_jobs_interrupted_after_restart(tmp_path):
+    workspace = fake_workspace(tmp_path)
+    manager = CodingJobManager(workspace)
+    with manager._connect() as db:
+        db.execute(
+            "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("stale", "workspace-1", "pytest", "pytest -q", "running", "running", 1.0, 1.0),
+        )
+    restarted = CodingJobManager(workspace)
+    job = restarted.get("stale")
+    assert job["status"] == "interrupted"
+    assert "restarted" in job["progress"]
+
+
+def test_curated_runtime_manifest_is_validated(tmp_path, monkeypatch):
+    from app.sandbox_runner import SandboxRunner, SandboxUnavailable
+
+    root = tmp_path / "runtimes"
+    image = root / "python"
+    (image / "bin").mkdir(parents=True)
+    executable = image / "bin" / "python"
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    executable.chmod(0o755)
+    (image / "runtime.json").write_text(json.dumps({
+        "name": "python", "version": "3.12", "executables": {"python": "bin/python"}
+    }), encoding="utf-8")
+    monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
+    runner = SandboxRunner(tmp_path / "data")
+    runner._bwrap = "/usr/bin/bwrap"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    command = runner._command(["python", "-V"], workspace, runtime="python")
+    assert "/opt/tomos-runtime" in command
+    assert "/opt/tomos-runtime/bin/python" in command
+    assert runner.runtime_catalog()["runtimes"][0]["name"] == "python"
+
+    (image / "runtime.json").write_text(json.dumps({
+        "name": "python", "executables": {"python": "../escape"}
+    }), encoding="utf-8")
+    with pytest.raises(SandboxUnavailable, match="Invalid executable mapping"):
+        runner._runtime_profile("python")
+
+
+def test_required_seccomp_fails_closed_without_library(tmp_path, monkeypatch):
+    from app.sandbox_runner import SandboxRunner, SandboxUnavailable
+
+    monkeypatch.setenv("TOMOS_SECCOMP_ENABLED", "1")
+    monkeypatch.setenv("TOMOS_SECCOMP_REQUIRED", "1")
+    runner = SandboxRunner(tmp_path)
+    monkeypatch.setattr("app.sandbox_runner.ctypes.CDLL", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("missing")))
+    with pytest.raises(SandboxUnavailable, match="libseccomp"):
+        runner._seccomp_filter()
