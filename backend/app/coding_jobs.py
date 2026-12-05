@@ -9,6 +9,8 @@ import uuid
 from pathlib import Path
 
 
+MAX_ACTIVE_JOBS = 2
+
 COMMANDS = {
     "pytest": (["pytest", "-q"], "python"),
     "python -m pytest": (["python", "-m", "pytest", "-q"], "python"),
@@ -75,6 +77,18 @@ class CodingJobManager:
         job_id = str(uuid.uuid4())
         now = time.time()
         with self._connect() as db:
+            # Serialize admission across backend workers/processes. This prevents
+            # a burst of approved jobs from exhausting CPU, memory or cgroup slots.
+            db.execute("BEGIN IMMEDIATE")
+            active = db.execute(
+                "SELECT workspace_id, COUNT(*) AS count FROM coding_jobs "
+                "WHERE status IN ('queued','running','cancelling') GROUP BY workspace_id"
+            ).fetchall()
+            active_total = sum(row["count"] for row in active)
+            if any(row["workspace_id"] == workspace_id for row in active):
+                raise ValueError("A coding check is already active for this workspace.")
+            if active_total >= MAX_ACTIVE_JOBS:
+                raise ValueError(f"TomOS allows at most {MAX_ACTIVE_JOBS} active coding checks at once.")
             db.execute(
                 "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
                 (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now),
