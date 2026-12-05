@@ -159,6 +159,9 @@ class SandboxRunner:
         return False
 
     def status(self) -> dict:
+        if platform.system() == "Windows":
+            from app.windows_sandbox import WindowsSandboxRunner
+            return WindowsSandboxRunner().status()
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         linux = platform.system() == "Linux"
         available = bool(linux and self._probe_runtime())
@@ -645,6 +648,14 @@ class SandboxRunner:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
+        if platform.system() == "Windows":
+            if not source_read_only or output_dir is None:
+                raise SandboxUnavailable("Windows execution requires an immutable source snapshot and separate output directory.")
+            from app.windows_sandbox import WindowsSandboxRunner, WindowsSandboxUnavailable
+            try:
+                return WindowsSandboxRunner().run(argv, workspace, output_dir, timeout)
+            except WindowsSandboxUnavailable as exc:
+                raise SandboxUnavailable(str(exc)) from exc
         command = self._command(argv, workspace, runtime=runtime,
                                 source_read_only=source_read_only, output_dir=output_dir)
         seccomp = self._seccomp_filter()
