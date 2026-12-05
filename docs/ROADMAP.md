@@ -102,6 +102,8 @@
 - [x] Integrate optional REA (Reverse Engineer Anything) CLI analysis for JavaScript applications and binary/artifact files
 - [ ] Add live agent task streaming, cancellation, resumable sessions and persistent task history
 - [x] Add specialist-agent handoffs for research, architecture and QA/security review
+- [x] Add initial Linux bubblewrap sandbox for approved coding checks; fail closed when disabled or unavailable, with no network, workspace-only writes, resource limits and audit log
+- [ ] Add seccomp, cgroup-enforced quotas, curated runtime images and cross-platform isolation before generated skill execution
 - [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
 - [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
 - [ ] Add private-repository credential onboarding and fine-grained GitHub App permissions
