@@ -451,6 +451,11 @@ class SandboxRunner:
         launch_command = [sys.executable, str(launcher), str(job_cgroup or ""), json.dumps(command)]
         process = None
         try:
+            if cancel_event is not None and cancel_event.is_set():
+                self._audit({"timestamp": time.time(), "argv": list(argv),
+                             "workspace": str(workspace.absolute()), "status": "cancelled",
+                             "duration_seconds": round(time.monotonic()-started, 3)})
+                raise SandboxUnavailable("Sandbox command was cancelled before launch.")
             process = subprocess.Popen(
                 launch_command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,
