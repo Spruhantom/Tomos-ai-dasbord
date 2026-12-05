@@ -581,6 +581,9 @@ class SandboxRunner:
             key = self._audit_key()
             segment_dir = self.audit_path.parent / "audit-segments"
             segment_dir.mkdir(mode=0o700, exist_ok=True)
+            # A required external anchor must be confirmed before accepting new events.
+            for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
+                self._anchor_audit_segment(old_segment, key)
             with self.audit_path.open("a+", encoding="utf-8") as stream:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
                 previous_mac = ""
@@ -624,9 +627,6 @@ class SandboxRunner:
                 os.fsync(stream.fileno())
                 self.audit_path.chmod(0o600)
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-            # Retry any unanchored prior segment before continuing the chain.
-            for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
-                self._anchor_audit_segment(old_segment, key)
             threshold = max(1024, int(os.getenv("TOMOS_AUDIT_ROTATE_BYTES", str(10 * 1024 * 1024))))
             if self.audit_path.stat().st_size >= threshold:
                 index = len(list(segment_dir.glob("segment-*.jsonl"))) + 1
