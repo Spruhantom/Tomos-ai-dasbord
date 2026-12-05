@@ -115,6 +115,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     try{const result=await request('/api/coding/jobs/'+job.id+'/cancel',{method:'POST'});setJob(result);setNotice('Cancellation requested.');}
     catch(e){setNotice(e instanceof Error?e.message:'Could not cancel job.');}
   };
+  const retryJob=async(jobId:string)=>{
+    try{
+      const result=await request('/api/coding/jobs/'+jobId+'/retry',{method:'POST',body:JSON.stringify({approved:true})});
+      setJob(result);setNotice('Retry started with explicit approval.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not retry job.');}
+  };
   useEffect(()=>{
     if(!job||['succeeded','failed','cancelled','interrupted'].includes(job.status))return;
     let active=true;
@@ -184,7 +190,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       </div>
       <div className="panel coding-tools"><div className="coding-section-title"><Wrench size={16}/><b>Development tools</b></div><div className="coding-tool-row"><select value={check} onChange={e=>setCheck(e.target.value)}>{['npm run build','npm test','pytest','python -m pytest','cargo test','go test ./...'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>void runCheck()} disabled={busy||!sandbox?.ready}><Play size={14}/> Start background check</button><button onClick={()=>void review()} disabled={busy||!model}>AI code review</button></div>
         {job&&<div className="coding-job"><div><b>{job.check_name}</b><span>{job.status.toUpperCase()}</span></div><p>{job.progress}</p>{['queued','running','cancelling'].includes(job.status)&&<button className="coding-secondary" onClick={()=>void cancelJob()}>Cancel job</button>}</div>}
-        {jobHistory.length>0&&<details className="coding-job-history"><summary>Recent task history ({jobHistory.length})</summary>{jobHistory.map(item=><div key={item.id}><b>{item.check_name}</b><span>{item.status}</span><small>{item.progress}</small></div>)}</details>}
+        {jobHistory.length>0&&<details className="coding-job-history"><summary>Recent task history ({jobHistory.length})</summary>{jobHistory.map(item=><div key={item.id}><b>{item.check_name}</b><span>{item.status}</span><small>{item.progress}</small>{['failed','cancelled','interrupted'].includes(item.status)&&<button className="coding-secondary" onClick={()=>void retryJob(item.id)}>Retry</button>}</div>)}</details>}
         <pre className="coding-output">{output||'Test results, code reviews and analysis output will appear here.'}</pre></div>
       <div className="panel coding-git"><div className="coding-section-title"><GitBranch size={16}/><b>Git integration</b></div><pre className="coding-output">{gitStatus||'Git status not loaded.'}</pre><div className="coding-tool-row"><input value={branch} onChange={e=>setBranch(e.target.value)} aria-label="New branch name"/><button onClick={()=>void createBranch()} disabled={busy}>Create branch</button></div><div className="coding-tool-row"><input value={commitMessage} onChange={e=>setCommitMessage(e.target.value)} aria-label="Commit message"/><button onClick={()=>void commit()} disabled={busy||!selectedPaths.length}><GitCommit size={14}/> Commit selected files</button></div><div className="coding-tool-row"><input value={prTitle} onChange={e=>setPrTitle(e.target.value)} aria-label="Pull request title"/><button onClick={()=>void createPr()} disabled={busy}><GitPullRequest size={14}/> Push and open PR</button></div></div>
       <div className="panel coding-rea"><div className="coding-section-title"><Microscope size={17}/><b>REA · Reverse Engineer Anything</b><span className="rea-unavailable">EXECUTION DISABLED</span></div><p className="coding-help">REA reverse-engineering support is temporarily unavailable. The previous execution path is disabled because it has not yet been integrated into the isolated sandbox.</p><div className="coding-rea-status">Package: {rea?.package||'rea-agents@7.0.0'} · Licence: MIT · Node: {rea?.node_version||'not detected'}</div><p className="coding-help">No REA command can be launched from this workspace. It will return only after sandbox integration and security tests are complete.</p></div>
