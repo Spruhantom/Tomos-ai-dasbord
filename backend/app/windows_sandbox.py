@@ -6,6 +6,7 @@ isolation and is not claimed to be equivalent to Linux bubblewrap.
 from __future__ import annotations
 
 import os
+import json
 import platform
 import subprocess
 import tempfile
@@ -68,8 +69,8 @@ class WindowsSandboxRunner:
         if result.returncode != 0:
             raise WindowsSandboxUnavailable("Could not apply restrictive ACLs to sandbox data: " + (result.stderr or result.stdout)[-1000:])
 
-    def run(self, argv, workspace: Path, timeout: int = 300, read_only_source: bool = True,
-            output_dir: Path | None = None) -> subprocess.CompletedProcess:
+    def run(self, argv, workspace: Path, timeout: int = 300, runtime: str | None = None,
+            read_only_source: bool = True, output_dir: Path | None = None) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
             raise WindowsSandboxUnavailable("Windows sandbox unavailable: " + (state["reason"] or "not ready"))
@@ -141,9 +142,21 @@ class WindowsSandboxRunner:
             startup.dwFlags |= win32con.STARTF_USESTDHANDLES
             startup.hStdOutput, startup.hStdError = stdout_handle, stderr_handle
             startup.hStdInput = stdin_handle
-            environment = {"SystemRoot": os.environ.get("SystemRoot", r"C:\\Windows"),
-                           "WINDIR": os.environ.get("WINDIR", r"C:\\Windows"),
-                           "PATH": os.path.join(os.environ.get("SystemRoot", r"C:\\Windows"), "System32"),
+            configured_paths = json.loads(os.getenv("TOMOS_WINDOWS_RUNTIME_PATHS", "{}"))
+            if not isinstance(configured_paths, dict):
+                raise WindowsSandboxUnavailable("TOMOS_WINDOWS_RUNTIME_PATHS must be a JSON object.")
+            runtime_paths = configured_paths.get(runtime, []) if runtime else []
+            if not isinstance(runtime_paths, list) or not all(isinstance(item, str) for item in runtime_paths):
+                raise WindowsSandboxUnavailable("Configured Windows runtime paths are invalid.")
+            checked_paths = []
+            for item in runtime_paths:
+                candidate = Path(item)
+                if not candidate.is_absolute() or not candidate.is_dir() or candidate.is_symlink():
+                    raise WindowsSandboxUnavailable("Windows runtime toolchain paths must be absolute trusted directories.")
+                checked_paths.append(str(candidate))
+            system_root = os.environ.get("SystemRoot", r"C:\\Windows")
+            environment = {"SystemRoot": system_root, "WINDIR": system_root,
+                           "PATH": os.path.join(system_root, "System32") + (os.pathsep + os.pathsep.join(checked_paths) if checked_paths else ""),
                            "TEMP": str(output), "TMP": str(output), "CI": "1"}
             flags = win32con.CREATE_SUSPENDED | win32con.CREATE_NO_WINDOW | win32con.CREATE_UNICODE_ENVIRONMENT
             process_info = win32process.CreateProcessAsUser(
