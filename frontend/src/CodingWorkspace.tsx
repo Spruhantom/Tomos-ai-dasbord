@@ -125,7 +125,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   useEffect(()=>{
     if(!job)return;
     if(['succeeded','failed','cancelled','interrupted'].includes(job.status)){
-      setOutput([job.stdout,job.stderr,job.error].filter(Boolean).join('\\n'));
+      setOutput([job.stdout,job.stderr,job.error].filter(Boolean).join('\n'));
       void request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10')
         .then(history=>setJobHistory(history.jobs||[])).catch(()=>{});
       return;
