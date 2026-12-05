@@ -1002,6 +1002,11 @@ async def coding_cancel_job(job_id: str) -> dict:
     return _coding_job_call(lambda: _coding_jobs.cancel(job_id))
 
 
+@app.post("/api/coding/jobs/{job_id}/retry", status_code=202)
+async def coding_retry_job(job_id: str, request: CodingApprovalRequest) -> dict:
+    return _coding_job_call(lambda: _coding_jobs.retry(job_id, request.approved))
+
+
 @app.get("/api/coding/jobs/{job_id}/events")
 async def coding_job_events(job_id: str):
     _coding_job_call(lambda: _coding_jobs.get(job_id))
