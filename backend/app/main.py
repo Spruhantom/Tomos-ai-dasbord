@@ -262,7 +262,7 @@ async def delete_memory(memory_id: str) -> dict:
 
 
 class MemorySuggestionRequest(BaseModel):
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     messages: list[ChatMessage] = Field(min_length=1, max_length=40)
 
@@ -384,7 +384,7 @@ class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     role: str = Field(min_length=1, max_length=160)
     instructions: str = Field(min_length=1, max_length=12000)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     skill_ids: list[str] = Field(default_factory=list, max_length=20)
 
@@ -640,7 +640,7 @@ async def prepare_agent_task(agent_id: str, request: AgentPrepareRequest) -> dic
 # Generated skills are instruction-only, stored as pending, and require explicit approval.
 class SkillDraftRequest(BaseModel):
     task: str = Field(min_length=10, max_length=12000)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
 
 
@@ -867,7 +867,7 @@ class CodingConnectRequest(BaseModel):
 
 class CodingPlanRequest(BaseModel):
     task: str = Field(min_length=10, max_length=12000)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     paths: list[str] = Field(default_factory=list, max_length=8)
 
