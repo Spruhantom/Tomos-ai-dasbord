@@ -46,6 +46,7 @@ VOICE_CATALOG = [
                 "url": "https://huggingface.co/rhasspy/piper-voices/resolve/f5b7f7cfcab751578ac223f7decb9781b72d676a/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json",
                 "algorithm": "md5",
                 "checksum": "1b2417e1691fc4e2d6703d800615aaf7",
+                "size_bytes": 6864,
                 "max_bytes": MAX_CONFIG_BYTES,
             },
         ],
@@ -158,7 +159,7 @@ def _set_status(voice_id: str, **values) -> None:
         current.update(values)
 
 
-def _download_artifact(artifact: dict, destination: Path, voice_id: str, index: int, total: int) -> int:
+def _download_artifact(artifact: dict, destination: Path, voice_id: str, index: int, total: int, base_downloaded: int = 0) -> int:
     parsed = urlparse(artifact["url"])
     if parsed.scheme != "https" or parsed.hostname != "huggingface.co":
         raise VoiceInstallError("Voice catalogue contains an untrusted download URL.")
@@ -168,7 +169,7 @@ def _download_artifact(artifact: dict, destination: Path, voice_id: str, index: 
         with httpx.stream("GET", artifact["url"], follow_redirects=True, timeout=httpx.Timeout(30.0, read=120.0)) as response:
             response.raise_for_status()
             final_host = urlparse(str(response.url)).hostname or ""
-            if not (final_host == "huggingface.co" or final_host.endswith(".hf.co")):
+            if not (final_host == "huggingface.co" or final_host.endswith(".huggingface.co") or final_host.endswith(".hf.co")):
                 raise VoiceInstallError("Voice download redirected to an untrusted host.")
             content_length = response.headers.get("content-length")
             if content_length and int(content_length) > artifact.get("max_bytes", artifact.get("size_bytes", 0)) * 1.02:
@@ -186,9 +187,7 @@ def _download_artifact(artifact: dict, destination: Path, voice_id: str, index: 
                     _set_status(
                         voice_id,
                         status="downloading",
-                        downloaded_bytes=sum(
-                            item.get("received", 0) for item in []
-                        ) + received,
+                        downloaded_bytes=base_downloaded + received,
                         current_file=index,
                         total_files=total,
                         current_file_bytes=received,
@@ -227,7 +226,7 @@ def install_voice(voice_id: str) -> dict:
         downloaded = 0
         for index, artifact in enumerate(voice["files"], start=1):
             staged = staging / Path(artifact["path"]).name
-            downloaded += _download_artifact(artifact, staged, voice_id, index, len(voice["files"]))
+            downloaded += _download_artifact(artifact, staged, voice_id, index, len(voice["files"]), downloaded)
             _set_status(voice_id, downloaded_bytes=downloaded, progress=min(99, int(downloaded / voice["size_bytes"] * 100)))
             verified.append((artifact, staged))
         config_path = next(path for artifact, path in verified if artifact["path"].endswith(".onnx.json"))
