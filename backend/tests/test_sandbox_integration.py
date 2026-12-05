@@ -19,7 +19,12 @@ def live_sandbox(tmp_path, monkeypatch):
     if not runner._probe_runtime():
         pytest.skip("bubblewrap user namespaces are unavailable on this runner")
     try:
-        runner._seccomp_filter()
+        seccomp = runner._seccomp_filter()
+        if seccomp is None:
+            pytest.skip("libseccomp is unavailable")
+        library, context = seccomp._tomos_library, seccomp._tomos_context
+        seccomp.close()
+        library.seccomp_release(context)
     except SandboxUnavailable as exc:
         pytest.skip(str(exc))
     return runner
