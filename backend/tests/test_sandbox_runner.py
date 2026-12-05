@@ -356,7 +356,7 @@ def test_command_mounts_source_read_only_and_output_separately(tmp_path, monkeyp
     workspace.mkdir()
     output = tmp_path / "output"
     command = runner._command(["pytest", "-q"], workspace, read_only_source=True, output_dir=output)
-    source_mount = command.index("--ro-bind")
-    assert command[source_mount:source_mount + 3] == ["--ro-bind", str(workspace), "/workspace"]
-    output_mount = command.index("--bind", source_mount + 3)
-    assert command[output_mount:output_mount + 3] == ["--bind", str(output), "/output"]
+    source_path_index = command.index(str(workspace))
+    assert command[source_path_index - 1:source_path_index + 2] == ["--ro-bind", str(workspace), "/workspace"]
+    output_path_index = command.index(str(output))
+    assert command[output_path_index - 1:output_path_index + 2] == ["--bind", str(output), "/output"]
