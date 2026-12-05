@@ -257,3 +257,8 @@
 .vast-warning{font-size:10px;color:#d9bc87;line-height:1.6;margin:10px 0}
 .vast-empty{font-size:11px;color:#9ba9c4;padding:12px 0}
 @media(max-width:700px){.vast-form{grid-template-columns:1fr 1fr}}
+
+.vast-deploy-box{border:1px solid var(--line);border-radius:10px;padding:14px;margin:16px 0;background:rgba(15,23,42,.48)}
+.vast-deploy-box select{width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px;background:#0b1220;color:#edf1fb}
+.vast-deploy-box .vast-form{margin:12px 0}
+.vast-instance-heading{margin-top:18px}

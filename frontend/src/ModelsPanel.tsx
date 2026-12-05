@@ -52,7 +52,7 @@ export default function ModelsPanel() {
   }catch(e){setError(e instanceof Error?e.message:'Could not contact backend.');}
   finally{setBusy(false);}
  };
- useEffect(()=>{void refresh();},[]);
+ useEffect(()=>{void refresh();const sync=()=>void refresh();window.addEventListener('tomos-providers-refresh',sync);return()=>window.removeEventListener('tomos-providers-refresh',sync);},[]);
  useEffect(()=>{localStorage.setItem('tomos-selected-model',selected);window.dispatchEvent(new CustomEvent('tomos-model-selected',{detail:selected}));},[selected]);
  const [providerId,modelId]=selected.includes('::')?selected.split('::',2):['lm-studio',selected];
  const chosen=providers.find(p=>p.id===providerId);

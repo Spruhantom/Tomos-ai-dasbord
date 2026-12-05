@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Search, RefreshCw, Zap } from 'lucide-react';
 
 type Offer = {
@@ -9,7 +9,7 @@ type Offer = {
 type ModelFile={filename:string;size_bytes:number|null};
 type Runtime={configured:boolean;status:string;connected:boolean;instance_id?:number;model_id?:string;filename?:string;error?:string|null};
 type Instance = {
- id?: number; machine_id?: number; actual_status?: string; gpu_name?: string;
+ id?: number; machine_id?: number; actual_status?: string; gpu_name?: string; ssh_host?:string; ssh_port?:number;
  num_gpus?: number; dph_total?: number; disk_space?: number;
 };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
@@ -28,6 +28,7 @@ export default function CloudGpuPanel() {
  const [modelFiles,setModelFiles]=useState<ModelFile[]>([]);
  const [modelFile,setModelFile]=useState('');
  const [runtime,setRuntime]=useState<Runtime>({configured:false,status:'not_deployed',connected:false});
+ const lastRuntimeStatus=useRef('');
 
  const refresh=useCallback(async()=>{
   try {
@@ -36,7 +37,7 @@ export default function CloudGpuPanel() {
    if(!status.ok) throw new Error(data.detail||'Could not read Vast.ai configuration.');
    setConfigured(Boolean(data.configured));
    const runtimeResponse=await fetch(API+'/api/cloud/vast/runtime');
-   if(runtimeResponse.ok)setRuntime(await runtimeResponse.json());
+   if(runtimeResponse.ok){const currentRuntime=await runtimeResponse.json();setRuntime(currentRuntime);if(currentRuntime.status==='ready'&&lastRuntimeStatus.current!=='ready')window.dispatchEvent(new Event('tomos-providers-refresh'));lastRuntimeStatus.current=currentRuntime.status;}
    if(data.configured) {
     const response=await fetch(API+'/api/cloud/vast/instances');
     const payload=await response.json();
@@ -133,7 +134,7 @@ export default function CloudGpuPanel() {
     const status=String(instance.actual_status||'unknown');
     return <div className="vast-instance" key={id||index}>
      <div className="vast-instance-head"><b>Instance {id||'unknown'}</b><span>{status}</span></div>
-     <div className="vast-meta"><span>{instance.gpu_name||'GPU'}</span><span>{instance.num_gpus||1} GPU(s)</span><span>${Number(instance.dph_total||0).toFixed(3)}/hour</span></div>
+     <div className="vast-meta"><span>{instance.gpu_name||'GPU'}</span><span>{instance.num_gpus||1} GPU(s)</span><span>${Number(instance.dph_total||0).toFixed(3)}/hour</span>{instance.ssh_host&&instance.ssh_port&&<span>SSH {instance.ssh_host}:{instance.ssh_port}</span>}</div>
      <div className="vast-actions">{status==='stopped'?<button className="model-small-action" disabled={busy||!id} onClick={()=>void instanceAction(id,'start')}>Start</button>:<button className="model-small-action" disabled={busy||!id} onClick={()=>void instanceAction(id,'stop')}>Stop</button>}<button className="model-small-action danger" disabled={busy||!id} onClick={()=>void instanceAction(id,'destroy')}>Destroy</button></div>
     </div>;
 
