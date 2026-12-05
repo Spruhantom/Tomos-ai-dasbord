@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 
-VOICE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,119}$")
+VOICE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*(?:/[A-Za-z0-9][A-Za-z0-9_.-]*)*$")
 MAX_TEXT_CHARS = 5000
 
 
@@ -56,7 +56,7 @@ def list_voices() -> list[dict]:
         relative_id = model.relative_to(root).as_posix()
         language = metadata.get("language", {})
         voices.append({
-            "id": model.stem,
+            "id": relative_id[:-5],
             "model": relative_id,
             "name": metadata.get("name") or model.stem.replace("_", " "),
             "language": language.get("name", "Unknown") if isinstance(language, dict) else "Unknown",
@@ -68,7 +68,7 @@ def list_voices() -> list[dict]:
 
 
 def _find_voice(voice_id: str) -> Path:
-    if not isinstance(voice_id, str) or not VOICE_ID.fullmatch(voice_id):
+    if not isinstance(voice_id, str) or not VOICE_ID.fullmatch(voice_id) or any(part in {".", ".."} for part in voice_id.split("/")):
         raise ValueError("Invalid Piper voice ID.")
     root = voice_root()
     matches = [item for item in list_voices() if item["id"] == voice_id]
