@@ -404,3 +404,70 @@ def test_full_rootfs_rejects_manifest_tampering_after_signing(tmp_path, monkeypa
     runner = SandboxRunner(tmp_path / "data")
     with pytest.raises(SandboxUnavailable, match="signature is not trusted"):
         runner._runtime_profile("python")
+
+
+def test_full_rootfs_rejects_modified_provenance_statement(tmp_path, monkeypatch):
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from app.sandbox_runner import SandboxRunner, SandboxUnavailable
+
+    root = tmp_path / "runtimes"
+    image = root / "python"
+    rootfs = image / "rootfs"
+    for directory in ("proc", "dev", "tmp", "usr/bin"):
+        (rootfs / directory).mkdir(parents=True, exist_ok=True)
+    executable = rootfs / "usr/bin/python3"
+    executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+    executable.chmod(0o755)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+    )
+    builder_id = "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main"
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_ED25519_KEYS", base64.b64encode(public_key).decode())
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", builder_id)
+    manifest = {"name": "python", "version": "3.12", "rootfs": "rootfs",
+                "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs),
+                "executables": {"python": "usr/bin/python3"}}
+    _attach_test_provenance(image, manifest, builder_id)
+    payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    manifest["signature"] = base64.b64encode(private_key.sign(payload)).decode()
+    (image / "runtime.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (image / "provenance.json").write_text("tampered", encoding="utf-8")
+    monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
+    with pytest.raises(SandboxUnavailable, match="provenance SHA-256"):
+        SandboxRunner(tmp_path / "data")._runtime_profile("python")
+
+
+def test_full_rootfs_rejects_untrusted_provenance_builder(tmp_path, monkeypatch):
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from app.sandbox_runner import SandboxRunner, SandboxUnavailable
+
+    root = tmp_path / "runtimes"
+    image = root / "python"
+    rootfs = image / "rootfs"
+    for directory in ("proc", "dev", "tmp", "usr/bin"):
+        (rootfs / directory).mkdir(parents=True, exist_ok=True)
+    executable = rootfs / "usr/bin/python3"
+    executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+    executable.chmod(0o755)
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+    )
+    builder_id = "https://github.com/untrusted/build.yml@refs/heads/main"
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_ED25519_KEYS", base64.b64encode(public_key).decode())
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main")
+    manifest = {"name": "python", "version": "3.12", "rootfs": "rootfs",
+                "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs),
+                "executables": {"python": "usr/bin/python3"}}
+    _attach_test_provenance(image, manifest, builder_id)
+    payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    manifest["signature"] = base64.b64encode(private_key.sign(payload)).decode()
+    (image / "runtime.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
+    with pytest.raises(SandboxUnavailable, match="builder is not trusted"):
+        SandboxRunner(tmp_path / "data")._runtime_profile("python")
