@@ -4,6 +4,8 @@ TomOS can use the Piper command-line runtime to generate spoken replies locally.
 
 ## Install the optional runtime
 
+The Linux one-command installer can install the Piper runtime and request the default verified British English voice automatically. See [Linux installation](INSTALL_LINUX.md).
+
 From the repository root, activate the backend virtual environment and install the optional extra:
 
 \`\`\`bash
