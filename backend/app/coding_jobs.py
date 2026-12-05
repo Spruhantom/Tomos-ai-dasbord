@@ -138,3 +138,11 @@ class CodingJobManager:
         event.set()
         self._update(job_id, status="cancelling", progress="Cancellation requested; stopping sandbox processes.")
         return self.get(job_id)
+
+    def retry(self, job_id: str, approved: bool):
+        if not approved:
+            raise ValueError("Explicit approval is required before retrying a project command.")
+        previous = self.get(job_id)
+        if previous["status"] not in {"failed", "cancelled", "interrupted"}:
+            raise ValueError("Only failed, cancelled or interrupted jobs can be retried.")
+        return self.start(previous["workspace_id"], previous["check_name"], approved=True)
