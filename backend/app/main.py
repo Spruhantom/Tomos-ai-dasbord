@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 import asyncio
 import json
 import time
+from app.model_recommender import recommend_huggingface_models
+from app import model_manager
 
 from app.providers.base import ProviderError
 from app.providers.lm_studio import LMStudioError, LMStudioProvider
@@ -61,6 +63,83 @@ async def providers_status() -> dict:
             results.append({"id": provider_id, "name": names[provider_id], "connected": False,
                             "models": [], "error": str(exc)})
     return {"providers": results}
+
+
+
+
+class HardwareProfile(BaseModel):
+    ram_gb: float = Field(gt=0, le=2048)
+    vram_gb: float | None = Field(default=None, ge=0, le=2048)
+    cpu_cores: int = Field(gt=0, le=1024)
+    gpu_name: str = Field(default="Unknown GPU", max_length=200)
+    cpu_name: str = Field(default="Unknown CPU", max_length=200)
+    platform: str = Field(default="Unknown", max_length=100)
+
+
+@app.post("/api/models/recommend")
+async def recommend_models(profile: HardwareProfile) -> dict:
+    """Search public Hugging Face GGUF models and rank them for this machine."""
+    try:
+        recommendations = await recommend_huggingface_models(profile.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Hugging Face model search failed: {exc}") from exc
+    return {"hardware": profile.model_dump(), "recommendations": recommendations,
+            "source": "Hugging Face Hub", "note": "Memory figures are estimates; actual performance depends on context length, runtime, quantisation and other applications."}
+
+
+
+
+class ModelRepoRequest(BaseModel):
+    model_id: str = Field(min_length=3, max_length=200)
+
+
+class ModelFileRequest(ModelRepoRequest):
+    filename: str = Field(min_length=1, max_length=240)
+
+
+class ModelDownloadRequest(ModelFileRequest):
+    sha256: str | None = Field(default=None, pattern=r"^[a-fA-F0-9]{64}$")
+
+
+@app.post("/api/models/files")
+async def model_files(request: ModelRepoRequest) -> dict:
+    try:
+        return await model_manager.list_gguf_files(request.model_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Hugging Face file listing failed: {exc}") from exc
+
+
+@app.post("/api/models/download")
+async def download_model(request: ModelDownloadRequest) -> dict:
+    try:
+        return await model_manager.start_download(request.model_id, request.filename, request.sha256)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/models/downloads")
+async def model_downloads() -> dict:
+    return {"downloads": model_manager.list_downloads(), "storage_directory": str(model_manager.MODEL_ROOT)}
+
+
+@app.delete("/api/models/downloads/{download_id}")
+async def cancel_model_download(download_id: str) -> dict:
+    if not await model_manager.cancel_download(download_id):
+        raise HTTPException(status_code=404, detail="Active download not found.")
+    return {"cancelled": True, "id": download_id}
+
+
+@app.delete("/api/models/files")
+async def delete_model(request: ModelFileRequest) -> dict:
+    try:
+        deleted = model_manager.delete_model_file(request.model_id, request.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Installed model file not found.")
+    return {"deleted": True, "model_id": request.model_id, "filename": request.filename}
 
 
 @app.post("/api/chat/stream")
