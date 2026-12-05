@@ -48,4 +48,5 @@ def test_sandbox_command_disables_network_and_limits_mounts(tmp_path, monkeypatc
     assert "--bind" in command and str(workspace) in command
     assert "--clearenv" in command
     assert "/home" not in command
-    assert command[-3:] == ["pytest", "-q"][-3:]
+    assert command[-2:] == ["pytest", "-q"]
+    assert command[-3] == "--"
