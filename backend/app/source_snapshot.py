@@ -27,7 +27,7 @@ def create_source_snapshot(source: Path, snapshot: Path, output: Path):
                 entry = current_path / name
                 info = entry.lstat()
                 if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-                    raise ValueError("Source snapshot refuses links and special directories.")
+                    raise ValueError("Source snapshot refuses symbolic links and special directories.")
                 if name not in IGNORED:
                     kept.append(name)
                     (target_dir / name).mkdir(exist_ok=True)
@@ -36,7 +36,7 @@ def create_source_snapshot(source: Path, snapshot: Path, output: Path):
                 entry = current_path / name
                 info = entry.lstat()
                 if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                    raise ValueError("Source snapshot refuses links and special files.")
+                    raise ValueError("Source snapshot refuses symbolic links and special files.")
                 total_bytes += info.st_size
                 total_files += 1
                 if total_bytes > max_bytes or total_files > max_files:
