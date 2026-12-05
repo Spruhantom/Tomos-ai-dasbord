@@ -269,7 +269,10 @@ def test_rootfs_digest_allows_internal_relative_symlinks_and_rejects_escape(tmp_
     (root / "usr/bin/python3").symlink_to("python3.12")
     digest = SandboxRunner._rootfs_sha256(root)
     assert len(digest) == 64
-    (root / "usr/bin/escape").symlink_to("../../../../etc/passwd")
+    outside = tmp_path / "outside"
+    outside.write_text("outside", encoding="utf-8")
+    import os
+    (root / "usr/bin/escape").symlink_to(os.path.relpath(outside, root / "usr/bin"))
     with pytest.raises(ValueError, match="escapes"):
         SandboxRunner._rootfs_sha256(root)
 
