@@ -237,7 +237,8 @@ class SandboxRunner:
                 "perf_event_open", "kexec_load", "kexec_file_load", "init_module",
                 "finit_module", "delete_module", "reboot", "swapon", "swapoff",
                 "setns", "unshare", "open_by_handle_at", "name_to_handle_at",
-                "userfaultfd", "iopl", "ioperm", "acct", "quotactl",
+                "userfaultfd", "io_uring_setup", "io_uring_enter", "io_uring_register",
+                "iopl", "ioperm", "acct", "quotactl",
             )
             for syscall in blocked:
                 number = library.seccomp_syscall_resolve_name(syscall.encode("ascii"))
@@ -275,11 +276,18 @@ class SandboxRunner:
         if not name.replace("-", "").replace("_", "").isalnum() or self._runtime_root is None:
             raise SandboxUnavailable("Curated runtime is invalid or TOMOS_RUNTIME_ROOT is not configured.")
         root = self._runtime_root / name
-        if self._runtime_root.is_symlink() or root.is_symlink() or (root / "runtime.json").is_symlink():
-            raise SandboxUnavailable("Curated runtime paths cannot contain symbolic links.")
+        current = Path(root.anchor)
+        for part in root.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                raise SandboxUnavailable("Curated runtime paths cannot contain symbolic links.")
+        if (root / "runtime.json").is_symlink():
+            raise SandboxUnavailable("Curated runtime manifest cannot be a symbolic link.")
         try:
+            if not root.is_dir():
+                raise ValueError("Runtime directory does not exist.")
             manifest = json.loads((root / "runtime.json").read_text(encoding="utf-8"))
-            if not root.is_dir() or manifest.get("name") != name:
+            if not isinstance(manifest, dict) or manifest.get("name") != name:
                 raise ValueError("Runtime manifest does not match its directory.")
             executables = manifest.get("executables")
             if not isinstance(executables, dict) or not executables:
