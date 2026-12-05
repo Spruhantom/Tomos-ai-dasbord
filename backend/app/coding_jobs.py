@@ -1,6 +1,7 @@
 """Persistent, cancellable coding-check jobs."""
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -29,6 +30,8 @@ class CodingJobManager:
         self._cancel: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
         with self._connect() as db:
+            db.execute("PRAGMA journal_mode=DELETE")
+            db.execute("PRAGMA secure_delete=ON")
             db.execute("""
                 CREATE TABLE IF NOT EXISTS coding_jobs (
                     id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, check_name TEXT NOT NULL,
@@ -43,6 +46,10 @@ class CodingJobManager:
                 progress='Backend restarted before this task completed.',
                 updated_at=?, finished_at=? WHERE status IN ('queued','running','cancelling')
             """, (time.time(), time.time()))
+        try:
+            self.database.chmod(0o600)
+        except OSError:
+            pass
 
     def _connect(self):
         db = sqlite3.connect(self.database, timeout=10)
