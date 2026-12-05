@@ -173,7 +173,7 @@ def test_job_cancellation_stops_running_worker(tmp_path):
     import threading
 
     class SlowSandbox(FakeSandbox):
-        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None, read_only_source=False, output_dir=None):
             while not cancel_event.wait(0.01):
                 if progress_callback:
                     progress_callback(1.1)
