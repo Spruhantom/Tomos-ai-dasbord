@@ -202,3 +202,7 @@
 
 /* Microphone bars are sized from the live Web Audio analyser level. */
 .voice-wave.wave-active i{animation:none;transform:none;transition:height .06s linear,opacity .06s linear}
+
+
+/* Clear, accessible feedback for browser voice-input states and errors. */
+.voice-notice{z-index:2;max-width:340px;margin:12px 0 0;padding:9px 12px;border:1px solid #83aaff38;border-radius:8px;background:#101e34;color:#b9ccef;font-size:9px;line-height:1.55;text-align:center}

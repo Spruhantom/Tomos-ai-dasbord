@@ -6,7 +6,7 @@ import { Activity, AudioLines, Bot, Boxes, BrainCircuit, Check, ChevronDown, Cir
 type Message = { role: 'assistant' | 'user'; content: string };
 type SpeechRecognitionLike = {
   lang: string; continuous: boolean; interimResults: boolean;
-  onresult: ((event: any) => void) | null; onerror: (() => void) | null; onend: (() => void) | null;
+  onresult: ((event: any) => void) | null; onerror: ((event: { error?: string }) => void) | null; onend: (() => void) | null;
   start(): void; stop(): void;
 };
 declare global { interface Window { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike } }
@@ -23,6 +23,9 @@ export default function App() {
   const [active, setActive] = useState('Overview');
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState('');
+  const voiceFailed = useRef(false);
+  const speechDetected = useRef(false);
   const [messages, setMessages] = useState<Message[]>(() => {
     try { const saved = localStorage.getItem('tomos-chat-history'); return saved ? JSON.parse(saved) as Message[] : [{ role: 'assistant', content: 'Welcome to TomOS AI Command Centre. Select a model from any connected provider to start chatting.' }]; }
     catch { return [{ role: 'assistant', content: 'Welcome to TomOS AI Command Centre. Select a model from any connected provider to start chatting.' }]; }
@@ -91,7 +94,10 @@ export default function App() {
     if (listening) { recognition.current?.stop(); recognition.current = null; stopAudioMeter(); setListening(false); return; }
     window.speechSynthesis?.cancel();
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Speech) { setMessages(m => [...m, { role: 'assistant', content: 'Speech recognition is not available in this browser. Try a Chromium-based browser or type your message instead.' }]); return; }
+    if (!Speech) { const notice = 'Speech recognition is not supported by this browser. Try a supported Chromium-based browser or type your message.'; setVoiceNotice(notice); setMessages(m => [...m, { role: 'assistant', content: notice }]); return; }
+    voiceFailed.current = false;
+    speechDetected.current = false;
+    setVoiceNotice('Listening… speak clearly.');
     const rec = new Speech();
     recognition.current = rec;
     rec.lang = 'en-GB'; rec.continuous = false; rec.interimResults = true;
@@ -99,9 +105,26 @@ export default function App() {
       let transcript = '';
       for (let i = event.resultIndex; i < event.results.length; i++) transcript += event.results[i][0].transcript;
       setInput(transcript);
+      speechDetected.current = true;
+      setVoiceNotice('Speech detected. Review the transcript before sending.');
     };
-    rec.onerror = () => { recognition.current = null; stopAudioMeter(); setListening(false); };
-    rec.onend = () => { recognition.current = null; stopAudioMeter(); setListening(false); };
+    rec.onerror = event => {
+      voiceFailed.current = true;
+      const errors: Record<string, string> = {
+        'not-allowed': 'Microphone access was blocked. Allow microphone access in your browser settings, then try again.',
+        'service-not-allowed': 'The browser blocked its speech service. Check your browser permissions and try again.',
+        'audio-capture': 'No microphone was detected. Connect or enable a microphone and try again.',
+        'no-speech': 'No speech was detected. Check your microphone and try again.',
+        network: 'The speech recognition service could not be reached. Check your connection and retry.',
+        aborted: 'Voice capture was cancelled.',
+      };
+      setVoiceNotice(errors[event.error || ''] || 'Voice input stopped unexpectedly. Check your microphone and try again.');
+      recognition.current = null; stopAudioMeter(); setListening(false);
+    };
+    rec.onend = () => {
+      if (!voiceFailed.current && !speechDetected.current) setVoiceNotice('No speech was captured. Check your microphone and try again.');
+      recognition.current = null; stopAudioMeter(); setListening(false);
+    };
     rec.start(); setListening(true); void startAudioMeter();
   };
 
@@ -182,6 +205,7 @@ export default function App() {
                 <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={toggleVoice}><Mic size={17}/>{listening ? 'Stop listening' : 'Speak to TomOS'}</button>
                 <button className={speakReplies ? 'cockpit-control active' : 'cockpit-control'} onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }}><Volume2 size={16}/>{speakReplies ? 'Voice replies on' : 'Voice replies off'}</button>
               </div>
+              {voiceNotice && <p className="voice-notice" role="status" aria-live="polite">{voiceNotice}</p>}
               <div className="cockpit-telemetry"><div><Radio size={14}/><span>INPUT</span><b>{listening ? `${Math.round(micLevel * 100)}% LEVEL` : 'STANDBY'}</b></div><div><Cpu size={14}/><span>ENGINE</span><b>{sending ? 'WORKING' : selectedModel ? 'READY' : 'IDLE'}</b></div><div><Activity size={14}/><span>SESSION</span><b>{messages.length} MESSAGES</b></div></div>
             </div>
             <div className="cockpit-chat panel">
