@@ -177,9 +177,17 @@ def test_cgroup_rejects_missing_controllers(tmp_path, monkeypatch):
     assert "pids" in info["reason"]
 
 
-def test_cgroup_kill_failure_is_not_silently_ignored(tmp_path):
+def test_cgroup_kill_failure_is_not_silently_ignored(tmp_path, monkeypatch):
     job = tmp_path / "job"
     job.mkdir()
+    original_write = Path.write_text
+
+    def failed_control_write(path, data, *args, **kwargs):
+        if path.name == "cgroup.kill":
+            raise OSError("simulated cgroup control failure")
+        return original_write(path, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", failed_control_write)
     with pytest.raises(SandboxUnavailable, match="terminate remaining"):
         SandboxRunner._kill_cgroup(job)
 
