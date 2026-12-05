@@ -112,3 +112,12 @@ The workflow builder renders an execution map from the configured node order. No
 ## Drag-and-drop workflow designer
 
 The workflow execution map also acts as an editor: drag a node card to change its execution order, or choose explicit TRUE and FALSE destinations on a branch card to connect it to another node. The node editor and execution map share the same workflow state, so edits autosave with the workflow. Branch targets are validated by the backend when the workflow is run; cycles are rejected rather than executed.
+
+
+## Generated-skill validation gate
+
+Generated skills are currently **instruction-only text**. Before a draft is saved, TomOS validates its required text fields and runs deterministic policy checks for obvious destructive command content, credential/secret exfiltration, safety-control bypasses and attempts to self-grant privileged tool access. A blocked draft is rejected with a validation error. Safe drafts remain pending until a user explicitly approves them, and the same checks run again at approval time.
+
+The skills API includes a `validation` report with the check names, findings, status and an explicit `executable_code_run: false` indicator. These checks are a conservative first-pass filter, not a complete security proof: they can miss obfuscated or indirect instructions and may need refinement as the skill format evolves.
+
+**No generated skill code is executed.** The next security milestone is a documented sandbox threat model covering process isolation, filesystem scope, network egress, credentials, CPU/memory/time limits, cancellation and auditability. Do not enable executable skills until that design has been independently reviewed and tested.
