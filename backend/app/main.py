@@ -45,6 +45,11 @@ def get_provider(name: str):
     return provider()
 
 
+@app.on_event("shutdown")
+async def stop_managed_runtime_on_shutdown() -> None:
+    await llama_runtime.stop_runtime()
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "service": "tomos-ai-command-centre-api", "version": "0.3.0"}
@@ -247,7 +252,7 @@ class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     role: str = Field(min_length=1, max_length=160)
     instructions: str = Field(min_length=1, max_length=12000)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     skill_ids: list[str] = Field(default_factory=list, max_length=20)
 
