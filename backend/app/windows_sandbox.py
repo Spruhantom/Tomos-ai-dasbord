@@ -111,9 +111,10 @@ class WindowsSandboxRunner:
             if not job:
                 raise WindowsSandboxUnavailable("Could not create Windows Job Object.")
             limits = EXTENDED_LIMITS()
-            limits.BasicLimitInformation.LimitFlags = 0x00002000 | 0x00000008 | 0x00000100 | 0x00000200 | 0x00000002
+            limits.BasicLimitInformation.LimitFlags = 0x00002000 | 0x00000008 | 0x00000100 | 0x00000200 | 0x00000002 | 0x00000004
             limits.BasicLimitInformation.ActiveProcessLimit = 64
             limits.BasicLimitInformation.PerProcessUserTimeLimit = 300 * 10_000_000
+            limits.BasicLimitInformation.PerJobUserTimeLimit = 300 * 10_000_000
             limits.ProcessMemoryLimit = 2 * 1024**3
             limits.JobMemoryLimit = 2 * 1024**3
             if not kernel.SetInformationJobObject(job, 9, byref(limits), sizeof(limits)):
