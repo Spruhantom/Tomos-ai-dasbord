@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
 import threading
 import time
@@ -82,23 +83,28 @@ class CodingJobManager:
         artifacts = self.database.parent / "coding-job-artifacts" / job_id
         snapshot, output_dir = create_source_snapshot(root, artifacts / "source", artifacts / "output")
         now = time.time()
-        with self._connect() as db:
-            # Serialize admission across backend workers/processes. This prevents
-            # a burst of approved jobs from exhausting CPU, memory or cgroup slots.
-            db.execute("BEGIN IMMEDIATE")
-            active = db.execute(
-                "SELECT workspace_id, COUNT(*) AS count FROM coding_jobs "
-                "WHERE status IN ('queued','running','cancelling') GROUP BY workspace_id"
-            ).fetchall()
-            active_total = sum(row["count"] for row in active)
-            if any(row["workspace_id"] == workspace_id for row in active):
-                raise ValueError("A coding check is already active for this workspace.")
-            if active_total >= MAX_ACTIVE_JOBS:
-                raise ValueError(f"TomOS allows at most {MAX_ACTIVE_JOBS} active coding checks at once.")
-            db.execute(
-                "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at,output_dir) VALUES(?,?,?,?,?,?,?,?,?)",
-                (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now, str(output_dir)),
-            )
+        try:
+            with self._connect() as db:
+                # Serialize admission across backend workers/processes. This prevents
+                # a burst of approved jobs from exhausting CPU, memory or cgroup slots.
+                db.execute("BEGIN IMMEDIATE")
+                active = db.execute(
+                    "SELECT workspace_id, COUNT(*) AS count FROM coding_jobs "
+                    "WHERE status IN ('queued','running','cancelling') GROUP BY workspace_id"
+                ).fetchall()
+                active_total = sum(row["count"] for row in active)
+                if any(row["workspace_id"] == workspace_id for row in active):
+                    raise ValueError("A coding check is already active for this workspace.")
+                if active_total >= MAX_ACTIVE_JOBS:
+                    raise ValueError(f"TomOS allows at most {MAX_ACTIVE_JOBS} active coding checks at once.")
+                db.execute(
+                    "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at,output_dir) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now, str(output_dir)),
+                )
+        except Exception:
+            remove_source_snapshot(snapshot)
+            shutil.rmtree(output_dir, ignore_errors=True)
+            raise
         cancel_event = threading.Event()
         thread = threading.Thread(
             target=self._execute, args=(job_id, command, snapshot, output_dir, runtime, cancel_event),
