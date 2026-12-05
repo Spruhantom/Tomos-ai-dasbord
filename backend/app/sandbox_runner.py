@@ -162,6 +162,9 @@ class SandboxRunner:
         return False
 
     def status(self) -> dict:
+        if platform.system() == "Windows":
+            from app.windows_sandbox import WindowsSandboxRunner
+            return WindowsSandboxRunner(self.audit_path.parent).status()
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         linux = platform.system() == "Linux"
         available = bool(linux and self._probe_runtime())
