@@ -417,7 +417,7 @@ class SandboxRunner:
                 if not isinstance(provenance_digest, str) or hashlib.sha256(provenance_bytes).hexdigest() != provenance_digest:
                     raise ValueError("Runtime provenance SHA-256 does not match its manifest.")
                 statement = json.loads(provenance_bytes)
-                if not isinstance(statement, dict) or statement.get("predicateType") != "https://slsa.dev/provenance/v1":
+                if not isinstance(statement, dict) or statement.get("_type") != "https://in-toto.io/Statement/v1" or statement.get("predicateType") != "https://slsa.dev/provenance/v1":
                     raise ValueError("Runtime provenance is not a SLSA v1 statement.")
                 subjects = statement.get("subject")
                 if not isinstance(subjects, list) or not any(
@@ -434,6 +434,14 @@ class SandboxRunner:
                     raise ValueError("Runtime provenance builder is not trusted.")
                 if manifest.get("builder_id") != builder_id:
                     raise ValueError("Runtime manifest builder does not match its provenance.")
+                build_definition = predicate.get("buildDefinition") if isinstance(predicate, dict) else None
+                dependencies = build_definition.get("resolvedDependencies") if isinstance(build_definition, dict) else None
+                if not isinstance(dependencies, list) or not any(
+                    isinstance(item, dict) and isinstance(item.get("digest"), dict)
+                    and isinstance(item["digest"].get("sha256"), str)
+                    and len(item["digest"]["sha256"]) == 64 for item in dependencies
+                ):
+                    raise ValueError("SLSA provenance must identify a digest-pinned build dependency.")
                 for mountpoint in ("proc", "dev", "tmp"):
                     if not (image_root / mountpoint).is_dir():
                         raise ValueError("Runtime rootfs is missing /" + mountpoint)
