@@ -56,7 +56,9 @@
 - [x] Persistent shared workflow definitions and run history using the backend SQLite workspace
 - [x] Persistent SQLite registry for reusable instruction-only agent skills
 - [x] AI-generated skill draft endpoint for missing capabilities, pending explicit approval
-- [ ] Skill validation pipeline: schema checks, tests, sandboxed dry runs and security review
+- [ ] Skill validation pipeline: schema checks, required tests, sandboxed dry runs and full policy/security review
+- [x] Deterministic instruction-only security gate: reject obvious command execution, credential exfiltration, safety bypass and self-granted privileged access; expose validation findings and re-check before approval
+- [ ] Design and implement isolated, least-privilege skill execution only after a separate sandbox threat model and resource/network boundary review
 - [x] Explicit user approval required before activating a generated skill (no tool permissions are granted)
 - [x] Skills workspace UI to draft, review and approve generated skills
 - [x] Assign approved skills to agents and include them in agent/workflow model context
