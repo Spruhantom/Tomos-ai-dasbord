@@ -157,11 +157,18 @@ class SandboxRunner:
             (self._probe_reason or "Bubblewrap namespace support is unavailable.")
             if linux else "The initial sandbox runner supports Linux only; execution is disabled."
         )
+        seccomp_enabled = os.getenv("TOMOS_SECCOMP_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
+        seccomp_required = os.getenv("TOMOS_SECCOMP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
+        seccomp_library = any(ctypes.util.find_library(name) for name in ("seccomp",))
+        runtime_catalog = self.runtime_catalog()
         return {
             "enabled": enabled,
             "available": available,
             "ready": ready,
             "cgroup": cgroup,
+            "seccomp": {"enabled": seccomp_enabled, "required": seccomp_required,
+                        "library_detected": bool(seccomp_library)},
+            "runtimes": runtime_catalog,
             "platform": platform.system().lower(),
             "runtime": "bubblewrap" if available else None,
             "network": "disabled",
@@ -345,17 +352,29 @@ class SandboxRunner:
             # Audit failure is a security failure: do not claim an audited run.
             raise SandboxUnavailable("Could not write the sandbox audit log.")
 
-    def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300) -> subprocess.CompletedProcess:
+    def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
+            runtime: str | None = None, cancel_event=None) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
-        command = self._command(argv, workspace)
+        command = self._command(argv, workspace, runtime=runtime)
+        seccomp = self._seccomp_filter()
+        if seccomp is not None:
+            marker = command.index("--")
+            command[marker:marker] = ["--seccomp", str(seccomp.fileno())]
         started = time.monotonic()
         # Prove the audit destination is writable before launching untrusted code.
         # A post-execution audit failure is too late to preserve the fail-closed policy.
-        job_cgroup = self._create_job_cgroup()
+        try:
+            job_cgroup = self._create_job_cgroup()
+        except Exception:
+            if seccomp is not None:
+                library, context = seccomp._tomos_library, seccomp._tomos_context
+                seccomp.close()
+                library.seccomp_release(context)
+            raise
         try:
             self._audit({"timestamp": time.time(), "argv": list(argv),
                          "workspace": str(workspace.absolute()), "status": "started",
@@ -366,33 +385,65 @@ class SandboxRunner:
                     self._kill_cgroup(job_cgroup)
                 finally:
                     self._remove_cgroup(job_cgroup)
+            if seccomp is not None:
+                library, context = seccomp._tomos_library, seccomp._tomos_context
+                seccomp.close()
+                library.seccomp_release(context)
             raise
         def child_setup() -> None:
             self._limits()
             if job_cgroup is not None:
                 self._attach_cgroup(job_cgroup)
+        process = None
         try:
-            result = subprocess.run(
+            process = subprocess.Popen(
                 command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
-                text=True, capture_output=True, timeout=timeout, shell=False,
-                preexec_fn=child_setup,
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,
+                preexec_fn=child_setup, pass_fds=(seccomp.fileno(),) if seccomp is not None else (),
+                start_new_session=True,
             )
+            while True:
+                try:
+                    stdout, stderr = process.communicate(timeout=0.2)
+                    result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+                    break
+                except subprocess.TimeoutExpired:
+                    cancelled = cancel_event is not None and cancel_event.is_set()
+                    expired = time.monotonic() - started >= timeout
+                    if cancelled or expired:
+                        if job_cgroup is not None:
+                            self._kill_cgroup(job_cgroup)
+                        else:
+                            import signal
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                        process.communicate()
+                        status = "cancelled" if cancelled else "timeout"
+                        self._audit({"timestamp": time.time(), "argv": list(argv),
+                                     "workspace": str(workspace.absolute()), "status": status,
+                                     "duration_seconds": round(time.monotonic()-started, 3),
+                                     "cgroup": str(job_cgroup) if job_cgroup else None})
+                        raise SandboxUnavailable("Sandbox command was cancelled." if cancelled
+                                                 else "Sandbox command timed out and was terminated.")
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "returncode": result.returncode, "duration_seconds": round(time.monotonic()-started, 3),
                          "network": "disabled", "cgroup": str(job_cgroup) if job_cgroup else None})
             if result.returncode:
                 raise SandboxUnavailable((result.stderr or result.stdout or "Sandbox command failed")[-3000:])
             return result
-        except subprocess.TimeoutExpired as exc:
-            if job_cgroup is not None:
-                self._kill_cgroup(job_cgroup)
-            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
-                         "status": "timeout", "duration_seconds": round(time.monotonic()-started, 3),
-                         "cgroup": str(job_cgroup) if job_cgroup else None})
-            raise SandboxUnavailable("Sandbox command timed out and was terminated.") from exc
         except (OSError, subprocess.SubprocessError) as exc:
-            if job_cgroup is not None:
-                self._kill_cgroup(job_cgroup)
+            if process is not None and process.poll() is None:
+                if job_cgroup is not None:
+                    self._kill_cgroup(job_cgroup)
+                else:
+                    import signal
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                process.communicate()
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "status": "launch_error", "error": str(exc)[:1000],
                          "cgroup": str(job_cgroup) if job_cgroup else None})
@@ -403,3 +454,7 @@ class SandboxRunner:
                     self._kill_cgroup(job_cgroup)
                 finally:
                     self._remove_cgroup(job_cgroup)
+            if seccomp is not None:
+                library, context = seccomp._tomos_library, seccomp._tomos_context
+                seccomp.close()
+                library.seccomp_release(context)
