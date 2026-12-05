@@ -1,14 +1,15 @@
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import asyncio
 import json
 import time
 from app.model_recommender import recommend_huggingface_models
-from app import model_manager, llama_runtime
+from app import model_manager, llama_runtime, piper_tts
 
 from app.providers.base import ProviderError
 from app.providers.lm_studio import LMStudioError, LMStudioProvider
@@ -1052,3 +1053,36 @@ async def coding_collaborate(workspace_id: str, request: CodingCollaborationRequ
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (ProviderError, LMStudioError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+# Local Piper text-to-speech. Voices are installed by the user in the local voice directory.
+class PiperSpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=piper_tts.MAX_TEXT_CHARS)
+    voice_id: str = Field(min_length=1, max_length=120)
+    length_scale: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
+@app.get("/api/voice/piper/voices")
+async def piper_voices() -> dict:
+    return {
+        "voices": piper_tts.list_voices(),
+        "runtime_available": piper_tts.piper_executable() is not None,
+        "voice_directory": str(piper_tts.voice_root()),
+    }
+
+
+@app.post("/api/voice/piper/speak")
+async def piper_speak(request: PiperSpeechRequest):
+    try:
+        audio_path = await asyncio.to_thread(
+            piper_tts.synthesise, request.text, request.voice_id,
+            length_scale=request.length_scale,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except piper_tts.PiperError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return FileResponse(
+        audio_path, media_type="audio/wav", filename="tomos-speech.wav",
+        background=BackgroundTask(audio_path.unlink, missing_ok=True),
+    )

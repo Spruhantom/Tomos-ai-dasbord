@@ -6,7 +6,7 @@ A local-first, voice-first AI workspace for Linux desktop and the web. TomOS bri
 
 - **AI chat:** shared provider interface for LM Studio, Ollama, OpenAI-compatible services and the TomOS-managed llama.cpp runtime, with streaming responses.
 - **Local models:** discover compatible Hugging Face GGUF models, download files into a local library, and load an installed model with llama.cpp.
-- **Voice centre:** browser dictation, spoken replies, a configurable British JARVIS-style voice profile and an offline speech-engine catalogue. Offline Moonshine Tiny Streaming speech recognition runs on-device in the browser after its first model download; managed Piper TTS integration remains in progress.
+- **Voice centre:** browser dictation, spoken replies, a configurable British JARVIS-style voice profile and an offline speech-engine catalogue. Offline Moonshine Tiny Streaming speech recognition runs on-device in the browser after its first model download; optional Piper TTS generates spoken replies locally using installed voice models.
 - **Workflows and agents:** sequential visual workflows, conditional branches, execution traces, persistent agent profiles and approved instruction-only skills.
 - **Memory Vault:** local SQLite notes with search, categories, tags, editing, export and explicit approval for AI-generated suggestions. Memory retrieval is optional and off by default.
 - **Coding Workspace:** connect GitHub repositories, browse source, request AI plans and proposed edits, approve changes, roll back, run allowlisted checks, review diffs and manage feature branches/commits/pull requests.
@@ -58,6 +58,7 @@ Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env.local` if the ba
 - [AI provider setup](docs/PROVIDERS.md)
 - [Local models and llama.cpp runtime](docs/LOCAL_MODELS.md)
 - [Offline Moonshine speech recognition](docs/OFFLINE_VOICE.md)
+- [Piper offline text-to-speech](docs/PIPER_TTS.md)
 - [Coding Workspace and REA](docs/CODING_WORKSPACE.md)
 - [Development roadmap](docs/ROADMAP.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
