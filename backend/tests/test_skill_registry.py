@@ -38,7 +38,7 @@ def test_skill_validation_and_missing_delete(tmp_path):
         ("description", 42),
         ("instructions", "   "),
         ("source_task", None),
-        ("source_task", "\\x00hidden control"),
+        ("source_task", "\x00hidden control"),
         ("name", "x" * 81),
         ("description", "x" * 301),
         ("instructions", "x" * 6001),
@@ -64,11 +64,11 @@ def test_skill_draft_trims_text_and_allows_multiline_instructions(tmp_path):
     draft = registry.create_draft(
         name="  Research helper  ",
         description="  Organises research notes  ",
-        instructions="  First step.\\nSecond step.  ",
+        instructions="  First step.\nSecond step.  ",
         source_task="  Research this topic.  ",
     )
 
     assert draft["name"] == "Research helper"
     assert draft["description"] == "Organises research notes"
-    assert draft["instructions"] == "First step.\\nSecond step."
+    assert draft["instructions"] == "First step.\nSecond step."
     assert draft["source_task"] == "Research this topic."
