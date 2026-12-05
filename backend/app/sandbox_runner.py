@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import ctypes
+import ctypes.util
 import errno
 import tempfile
 import platform
@@ -353,7 +354,7 @@ class SandboxRunner:
             raise SandboxUnavailable("Could not write the sandbox audit log.")
 
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
-            runtime: str | None = None, cancel_event=None) -> subprocess.CompletedProcess:
+            runtime: str | None = None, cancel_event=None, progress_callback=None) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
@@ -402,14 +403,19 @@ class SandboxRunner:
                 preexec_fn=child_setup, pass_fds=(seccomp.fileno(),) if seccomp is not None else (),
                 start_new_session=True,
             )
+            last_progress = 0.0
             while True:
                 try:
                     stdout, stderr = process.communicate(timeout=0.2)
                     result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
                     break
                 except subprocess.TimeoutExpired:
+                    elapsed = time.monotonic() - started
+                    if progress_callback is not None and elapsed - last_progress >= 1.0:
+                        progress_callback(elapsed)
+                        last_progress = elapsed
                     cancelled = cancel_event is not None and cancel_event.is_set()
-                    expired = time.monotonic() - started >= timeout
+                    expired = elapsed >= timeout
                     if cancelled or expired:
                         if job_cgroup is not None:
                             self._kill_cgroup(job_cgroup)
