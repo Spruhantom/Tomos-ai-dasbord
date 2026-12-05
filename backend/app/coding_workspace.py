@@ -7,6 +7,7 @@ import subprocess
 import uuid
 from pathlib import Path
 from datetime import datetime, timezone
+from app.sandbox_runner import SandboxRunner, SandboxUnavailable
 
 class CodingError(ValueError):
     pass
@@ -26,6 +27,7 @@ class CodingWorkspace:
             items = []
         self.items = {x["id"]: x for x in items if isinstance(x, dict) and "id" in x}
         self.plans = {}
+        self.sandbox = SandboxRunner(base)
 
     def _save(self):
         tmp = self.meta.with_suffix(".tmp")
@@ -172,8 +174,14 @@ class CodingWorkspace:
         if check not in commands:
             raise CodingError("Choose a supported build or test command.")
         _, root = self._get(wid)
-        result = self._run(commands[check], root, 300)
-        return {"check": check, "passed": True, "stdout": result.stdout[-10000:], "stderr": result.stderr[-3000:]}
+        try:
+            result = self.sandbox.run(commands[check], root, 300)
+        except SandboxUnavailable as exc:
+            raise CodingError(str(exc)) from exc
+        return {"check": check, "passed": True, "sandboxed": True, "stdout": result.stdout[-10000:], "stderr": result.stderr[-3000:]}
+
+    def sandbox_status(self):
+        return self.sandbox.status()
 
 
     async def plan(self, wid, task, provider, model, paths, ai):
@@ -296,14 +304,15 @@ class CodingWorkspace:
                                   (major >= 26 and (major > 26 or (minor, patch) >= (12, 1))))
             except CodingError:
                 pass
-        return {"available": bool(npx and compatible), "node_version": version,
+        return {"available": bool(npx and compatible), "execution_enabled": False, "node_version": version,
                 "npx_available": bool(npx), "package": "rea-agents@7.0.0",
-                "license": "MIT", "note": "REA is downloaded only after the user explicitly starts an analysis."}
+                "license": "MIT", "note": "Execution is disabled until REA runs inside the isolated sandbox."}
 
     def rea_analyze(self, wid, relative, mode, approved):
         import shutil
         if not approved:
             raise CodingError("Explicit approval is required before REA inspects a target.")
+        raise CodingError("REA execution is disabled until it is integrated with the isolated sandbox.")
         if not self.rea_status()["available"]:
             raise CodingError("REA requires npx and Node.js 22.23.4+, 24.22.1+ or 26.12.1+.")
         _, root = self._get(wid)
