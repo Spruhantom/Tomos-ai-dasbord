@@ -47,7 +47,9 @@ def main():
     args = parser.parse_args()
     if not __import__("re").search(r"@sha256:[0-9a-f]{64}$", args.base_image):
         raise SystemExit("Base image must be pinned by a full @sha256 digest.")
+    if args.rootfs.is_symlink(): raise SystemExit("Rootfs source cannot be a symbolic link.")
     root = args.rootfs.resolve(strict=True)
+    tree_digest(root)  # Validate the source tree before copying; never follow source links.
     for mount in ("proc", "dev", "tmp"):
         if not (root / mount).is_dir(): raise SystemExit("Rootfs must contain " + mount + "/")
     executables = json.loads(args.executables)
