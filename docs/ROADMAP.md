@@ -14,6 +14,7 @@
 - [x] Shared provider selection and unified chat API
 - [x] LM Studio model discovery and selection UI
 - [x] Multi-provider selection UI and model-aware chat UX
+- [x] Hardware-aware local LLM discovery: scan browser-visible PC specs, adjust RAM/VRAM and rank Hugging Face GGUF models
 - [x] Streaming chat API and browser-persisted conversation history
 
 ## Milestone 3 — Voice-first assistant
