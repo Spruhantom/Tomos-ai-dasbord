@@ -149,8 +149,14 @@ class SandboxRunner:
         available = bool(linux and self._probe_runtime())
         cgroup = self._cgroup_info()
         cgroup_ok = cgroup["available"] or (not cgroup["required"] and not cgroup["configured"])
-        ready = enabled and available and cgroup_ok
+        seccomp_enabled = os.getenv("TOMOS_SECCOMP_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
+        seccomp_required = os.getenv("TOMOS_SECCOMP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
+        seccomp_library = bool(ctypes.util.find_library("seccomp"))
+        seccomp_ok = not seccomp_required or (seccomp_enabled and seccomp_library)
+        ready = enabled and available and cgroup_ok and seccomp_ok
         reason = None if ready else (
+            "Seccomp is required but disabled or libseccomp is unavailable."
+            if linux and not seccomp_ok else
             "Enable with TOMOS_SANDBOX_ENABLED=1 after bubblewrap namespace support passes its runtime probe."
             if linux and not enabled and available and cgroup_ok else
             "Cgroup v2 is required but unavailable: " + cgroup["reason"]
