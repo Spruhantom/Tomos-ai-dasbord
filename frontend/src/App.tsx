@@ -11,9 +11,7 @@ type SpeechRecognitionLike = {
 };
 declare global { interface Window { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike } }
 
-const fortyBars = Array.from({ length:  fortyBarsValue() }, (_, index) => index);
-
-const fortyBarsValue = () => 40;
+const fortyBars = Array.from({ length: 40 }, (_, index) => index);
 
 const nav = [
   { label: 'Workspace', items: [{ name: 'Overview', icon: LayoutDashboard }, { name: 'AI Assistant', icon: Bot }, { name: 'Voice centre', icon: Headphones }] },
