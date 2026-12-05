@@ -68,7 +68,16 @@
 - [ ] Add skill versioning, provenance, audit history, rollback and disable controls
 - [ ] Reuse approved skills across agents; do not silently rewrite or self-grant permissions to existing skills
 
-## Milestone 6 — Desktop and release
+## Milestone 6 — Conversation memory vault
+- [x] Add a local SQLite text vault for user-approved notes and conversation excerpts
+- [x] Add searchable, editable, categorised memories with tags and source references
+- [x] Add Markdown export and deletion controls
+- [x] Add opt-in relevant-memory retrieval for chat context; off by default and visibly disclosed for cloud providers
+- [ ] Add AI-generated memory suggestions from conversations, requiring user approval before saving
+- [ ] Add memory deduplication, confidence scoring and expiry/review controls
+- [ ] Add stronger local vault encryption and backup/restore options
+
+## Milestone 7 — Desktop and release
 - [ ] Tauri Linux application
 - [ ] Packaging and installer
 - [ ] CI builds, tests and release artifacts
