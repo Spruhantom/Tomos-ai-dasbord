@@ -87,10 +87,10 @@ def synthesise(text: str, voice_id: str, *, length_scale: float = 1.0) -> Path:
         raise ValueError(f"Speech text must contain 1-{MAX_TEXT_CHARS} characters.")
     if not 0.5 <= length_scale <= 2.0:
         raise ValueError("Speech speed must be between 0.5 and 2.0.")
+    model = _find_voice(voice_id)
     executable = piper_executable()
     if not executable:
         raise PiperError("Piper is not installed. Install the Piper runtime and set TOMOS_PIPER_BIN if it is not on PATH.")
-    model = _find_voice(voice_id)
     handle = tempfile.NamedTemporaryFile(prefix="tomos-piper-", suffix=".wav", delete=False)
     output = Path(handle.name)
     handle.close()
