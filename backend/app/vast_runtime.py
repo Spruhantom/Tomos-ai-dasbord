@@ -39,7 +39,7 @@ def _safe_filename(value: str) -> str:
     return value
 
 
-def build_onstart_script(api_key: str) -> str:
+def build_onstart_script() -> str:
     # The model URL is supplied as an environment variable, never interpolated into shell code.
     return """#!/bin/bash
 set -euo pipefail
@@ -54,6 +54,7 @@ class RuntimeStore:
         self.path = path
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._connect().close()
+        self._initialise()
         try:
             os.chmod(self.path, stat.S_IRUSR | stat.S_IWUSR)
         except OSError:
@@ -127,14 +128,14 @@ class VastRuntimeManager:
             token = __import__("secrets").token_urlsafe(36)
             url = f"https://huggingface.co/{model_id}/resolve/main/{filename}"
             result = await client.launch_inference_instance(
-                offer_id, disk_gb, model_url=url, api_key=token, onstart=build_onstart_script(token)
+                offer_id, disk_gb, model_url=url, api_key=token, onstart=build_onstart_script()
             )
             instance_id = result.get("new_contract")
             if not isinstance(instance_id, int) or instance_id <= 0:
                 raise RuntimeErrorSafe("Vast.ai did not return a valid instance ID.")
             self.store.save(instance_id=instance_id, model_id=model_id, filename=filename, api_key=token, status="provisioning")
             try:
-                await client.attach_ssh_key(instance_id, key.export_public_key("openssh").decode().strip())
+                await client.attach_ssh_key(instance_id, (key.export_public_key("openssh").decode() if isinstance(key.export_public_key("openssh"), bytes) else key.export_public_key("openssh")).strip())
             except Exception:
                 try:
                     await client.destroy_instance(instance_id)
@@ -145,7 +146,7 @@ class VastRuntimeManager:
             return {"instance_id": instance_id, "status": "provisioning", "model": MODEL_ALIAS,
                     "message": "GPU instance created. TomOS is installing the model and opening a private SSH tunnel."}
 
-    async def _ensure_ssh_key(self) -> asyncssh.SSHKey:
+    async def _ensure_ssh_key(self):
         KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
         if KEY_PATH.exists():
             os.chmod(KEY_PATH, stat.S_IRUSR | stat.S_IWUSR)
@@ -195,7 +196,7 @@ class VastRuntimeManager:
                         try:
                             self._connection = await asyncssh.connect(
                                 address[0], port=address[1], username="root", client_keys=[key],
-                                known_hosts=None, login_timeout=12,
+                                login_timeout=12,
                             )
                             self._listener = await self._connection.forward_local_port(
                                 "127.0.0.1", LOCAL_PORT, "127.0.0.1", REMOTE_PORT
