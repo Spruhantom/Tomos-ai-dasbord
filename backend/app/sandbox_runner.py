@@ -549,7 +549,7 @@ class SandboxRunner:
                 else:
                     output = record
                 stream.seek(0, os.SEEK_END)
-                stream.write(json.dumps(output, sort_keys=True) + "\\n")
+                stream.write(json.dumps(output, sort_keys=True) + "\n")
                 stream.flush()
                 os.fsync(stream.fileno())
                 self.audit_path.chmod(0o600)
