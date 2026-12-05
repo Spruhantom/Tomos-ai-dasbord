@@ -7,7 +7,8 @@ type FileEntry = { path: string; name: string; type: string; size: number | null
 type Edit = { path: string; content: string; is_new: boolean };
 type Plan = { id: string; summary: string; steps: string[]; edits: Edit[] };
 type ReaStatus = { available: boolean; execution_enabled?: boolean; node_version: string | null; npx_available: boolean; package: string; license: string; note: string };
-type SandboxStatus = { enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] } };
+type SandboxStatus = { enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] }; seccomp?: { enabled: boolean; required: boolean; library_detected: boolean }; runtimes?: { configured: boolean; runtimes: { name: string; version: string; executables: string[] }[]; reason: string | null } };
+type CodingJob = { id: string; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
 type Specialist = { role: string; result: string };
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(API + path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
@@ -29,6 +30,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [specialists,setSpecialists]=useState<Specialist[]>([]);
   const [rea,setRea]=useState<ReaStatus|null>(null);
   const [sandbox,setSandbox]=useState<SandboxStatus|null>(null);
+  const [job,setJob]=useState<CodingJob|null>(null);
+  const [jobHistory,setJobHistory]=useState<CodingJob[]>([]);
   const [check,setCheck]=useState('npm run build');
   const [branch,setBranch]=useState('feature/tomos-ai-task');
   const [commitMessage,setCommitMessage]=useState('Implement coding workspace changes');
@@ -53,6 +56,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     setFiles(payload.files||[]);
     const status=await request('/api/coding/workspaces/'+workspaceId+'/git');
     setGitStatus(status.status||'');
+    const history=await request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10');
+    setJobHistory(history.jobs||[]);
   };
   useEffect(()=>{void refresh().catch(e=>setNotice(e.message));},[]);
   useEffect(()=>{void refreshFiles().catch(e=>setNotice(e.message));},[workspaceId]);
@@ -97,12 +102,37 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     }catch(e){setNotice(e instanceof Error?e.message:'Could not apply plan.');}finally{setBusy(false);}
   };
   const runCheck=async()=>{
-    if(!window.confirm('Run '+check+' inside this repository? Project scripts can execute code.'))return;
-    setBusy(true);setOutput('Running '+check+'…');
-    try{const result=await request('/api/coding/workspaces/'+workspaceId+'/check',{method:'POST',body:JSON.stringify({check,approved:true})});
-      setOutput((result.stdout||'')+'\n'+(result.stderr||''));setNotice('Check passed: '+check);
-    }catch(e){setOutput(e instanceof Error?e.message:'Test command failed.');setNotice('Check did not pass.');}finally{setBusy(false);}
+    if(!window.confirm('Start '+check+' inside the isolated sandbox? Project scripts can execute code.'))return;
+    setBusy(true);setOutput('Queueing '+check+'…');
+    try{
+      const result=await request('/api/coding/workspaces/'+workspaceId+'/jobs',{method:'POST',body:JSON.stringify({check,approved:true})});
+      setJob(result);setNotice('Background check started. Progress will update here.');
+    }catch(e){setOutput(e instanceof Error?e.message:'Could not start check.');setNotice('Check could not be started.');}
+    finally{setBusy(false);}
   };
+  const cancelJob=async()=>{
+    if(!job)return;
+    try{const result=await request('/api/coding/jobs/'+job.id+'/cancel',{method:'POST'});setJob(result);setNotice('Cancellation requested.');}
+    catch(e){setNotice(e instanceof Error?e.message:'Could not cancel job.');}
+  };
+  useEffect(()=>{
+    if(!job||['succeeded','failed','cancelled','interrupted'].includes(job.status))return;
+    let active=true;
+    const timer=window.setInterval(async()=>{
+      try{
+        const latest=await request('/api/coding/jobs/'+job.id);
+        if(!active)return;
+        setJob(latest);
+        if(['succeeded','failed','cancelled','interrupted'].includes(latest.status)){
+          setOutput([latest.stdout,latest.stderr,latest.error].filter(Boolean).join('\n'));
+          setNotice(latest.status==='succeeded'?'Check passed: '+latest.check_name:'Check '+latest.status+': '+latest.check_name);
+          const history=await request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10');
+          if(active)setJobHistory(history.jobs||[]);
+        }
+      }catch(e){if(active)setNotice(e instanceof Error?e.message:'Could not refresh job status.');}
+    },1000);
+    return()=>{active=false;window.clearInterval(timer);};
+  },[job?.id,job?.status,workspaceId]);
   const createBranch=async()=>{
     if(!window.confirm('Create branch '+branch+'?'))return;
     setBusy(true);try{await request('/api/coding/workspaces/'+workspaceId+'/branch',{method:'POST',body:JSON.stringify({branch,approved:true})});await refreshFiles();setNotice('Feature branch created.');}
@@ -127,12 +157,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   return <section className="coding-workspace">
     <div className="coding-hero panel"><div className="coding-hero-icon"><Code2 size={24}/></div><div><div className="eyebrow">TOMOS AGENTIC DEVELOPMENT</div><h2>Coding Workspace</h2><p>Connect a repository, ask an AI coding agent to plan changes, inspect its proposed edits, test them and manage Git.</p></div><span className="coding-core-badge">CORE FEATURE</span></div>
     <div className="panel coding-sandbox-card">
-      <div className="coding-sandbox-heading"><ShieldCheck size={17}/><b>Execution sandbox</b><span className={sandbox?.ready?'sandbox-ready':'sandbox-blocked'}>{sandbox?.ready?'READY':sandbox?.available&&(!sandbox?.cgroup?.required||sandbox?.cgroup?.available)?'DISABLED':'BLOCKED'}</span></div>
-      <p>{sandbox?.ready?(sandbox?.cgroup?.available?'Approved checks use bubblewrap with per-run cgroup memory, CPU and process quotas.':'Approved checks use bubblewrap; cgroup quotas are not configured, so resource protection relies on weaker RLIMIT controls.'):sandbox?.available&&(!sandbox?.cgroup?.required||sandbox?.cgroup?.available)?'Bubblewrap passed its runtime probe, but sandbox execution has not been enabled by the backend administrator.':'The isolated execution runtime or a required cgroup controller is unavailable. TomOS will refuse project commands rather than run them directly on the host.'}</p>
+      <div className="coding-sandbox-heading"><ShieldCheck size={17}/><b>Execution sandbox</b><span className={sandbox?.ready?'sandbox-ready':'sandbox-blocked'}>{sandbox?.ready?'READY':sandbox?.available?'LIMITED / DISABLED':'BLOCKED'}</span></div>
+      <p>{sandbox?.ready?'Approved checks run in bubblewrap with network isolation and workspace-only writes.':sandbox?.reason||'Sandbox status is being checked.'}</p>
       <small>Runtime: {sandbox?.runtime||'not available'} · Platform: {sandbox?.platform||'checking'} · Namespace probe: {sandbox?.runtime_probe||'pending'}</small>
       <small>Cgroup v2: {sandbox?.cgroup?.available?'active':sandbox?.cgroup?.required?'required but unavailable':'not configured (RLIMIT fallback)'}</small>
-      {!sandbox?.ready&&sandbox?.reason&&<small className="sandbox-reason">{sandbox.reason}</small>}
-      {sandbox?.cgroup?.required&&!sandbox?.cgroup?.available&&sandbox?.cgroup?.reason&&<small className="sandbox-reason">{sandbox.cgroup.reason}</small>}
+      <small>Seccomp: {sandbox?.seccomp?.library_detected?(sandbox?.seccomp?.enabled?'libseccomp available; syscall filter enabled':'available but disabled'):'libseccomp unavailable'}{sandbox?.seccomp?.required?' · required':''}</small>
+      <small>Curated runtimes: {sandbox?.runtimes?.runtimes?.length?sandbox.runtimes.runtimes.map(x=>x.name+' '+x.version).join(' · '):'none configured'}</small>
     </div>
     <div className="panel coding-connect"><div className="coding-section-title"><FolderGit2 size={17}/><b>Repository workspaces</b></div><div className="coding-connect-row"><input value={repoUrl} onChange={e=>setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repository"/><button className="coding-primary" disabled={busy} onClick={()=>void connect()}>Connect repository</button></div>
       {workspaces.length>0&&<select value={workspaceId} onChange={e=>{setWorkspaceId(e.target.value);setPlan(null);setOpened('');}}>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name} · {item.branch}</option>)}</select>}
@@ -152,7 +182,10 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
           {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary>{edit.is_new?'Create':'Edit'} · {edit.path}</summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy} onClick={()=>void applyPlan()}><ShieldCheck size={15}/> Approve and apply changes</button></div>}
         </div>
       </div>
-      <div className="panel coding-tools"><div className="coding-section-title"><Wrench size={16}/><b>Development tools</b></div><div className="coding-tool-row"><select value={check} onChange={e=>setCheck(e.target.value)}>{['npm run build','npm test','pytest','python -m pytest','cargo test','go test ./...'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>void runCheck()} disabled={busy}><Play size={14}/> Run approved check</button><button onClick={()=>void review()} disabled={busy||!model}>AI code review</button></div><pre className="coding-output">{output||'Test results, code reviews and analysis output will appear here.'}</pre></div>
+      <div className="panel coding-tools"><div className="coding-section-title"><Wrench size={16}/><b>Development tools</b></div><div className="coding-tool-row"><select value={check} onChange={e=>setCheck(e.target.value)}>{['npm run build','npm test','pytest','python -m pytest','cargo test','go test ./...'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>void runCheck()} disabled={busy||!sandbox?.ready}><Play size={14}/> Start background check</button><button onClick={()=>void review()} disabled={busy||!model}>AI code review</button></div>
+        {job&&<div className="coding-job"><div><b>{job.check_name}</b><span>{job.status.toUpperCase()}</span></div><p>{job.progress}</p>{['queued','running','cancelling'].includes(job.status)&&<button className="coding-secondary" onClick={()=>void cancelJob()}>Cancel job</button>}</div>}
+        {jobHistory.length>0&&<details className="coding-job-history"><summary>Recent task history ({jobHistory.length})</summary>{jobHistory.map(item=><div key={item.id}><b>{item.check_name}</b><span>{item.status}</span><small>{item.progress}</small></div>)}</details>}
+        <pre className="coding-output">{output||'Test results, code reviews and analysis output will appear here.'}</pre></div>
       <div className="panel coding-git"><div className="coding-section-title"><GitBranch size={16}/><b>Git integration</b></div><pre className="coding-output">{gitStatus||'Git status not loaded.'}</pre><div className="coding-tool-row"><input value={branch} onChange={e=>setBranch(e.target.value)} aria-label="New branch name"/><button onClick={()=>void createBranch()} disabled={busy}>Create branch</button></div><div className="coding-tool-row"><input value={commitMessage} onChange={e=>setCommitMessage(e.target.value)} aria-label="Commit message"/><button onClick={()=>void commit()} disabled={busy||!selectedPaths.length}><GitCommit size={14}/> Commit selected files</button></div><div className="coding-tool-row"><input value={prTitle} onChange={e=>setPrTitle(e.target.value)} aria-label="Pull request title"/><button onClick={()=>void createPr()} disabled={busy}><GitPullRequest size={14}/> Push and open PR</button></div></div>
       <div className="panel coding-rea"><div className="coding-section-title"><Microscope size={17}/><b>REA · Reverse Engineer Anything</b><span className="rea-unavailable">EXECUTION DISABLED</span></div><p className="coding-help">REA reverse-engineering support is temporarily unavailable. The previous execution path is disabled because it has not yet been integrated into the isolated sandbox.</p><div className="coding-rea-status">Package: {rea?.package||'rea-agents@7.0.0'} · Licence: MIT · Node: {rea?.node_version||'not detected'}</div><p className="coding-help">No REA command can be launched from this workspace. It will return only after sandbox integration and security tests are complete.</p></div>
     </>}
