@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import ctypes
+import errno
+import tempfile
 import platform
 import shutil
 import subprocess
@@ -38,6 +41,8 @@ class SandboxRunner:
         self._probe_reason: str | None = None
         configured_root = os.getenv("TOMOS_CGROUP_ROOT", "").strip()
         self._cgroup_root = Path(configured_root).absolute() if configured_root else None
+        runtime_root = os.getenv("TOMOS_RUNTIME_ROOT", "").strip()
+        self._runtime_root = Path(runtime_root).absolute() if runtime_root else None
 
     def _probe_runtime(self) -> bool:
         """Verify that bwrap can actually create the required namespaces."""
@@ -171,7 +176,116 @@ class SandboxRunner:
             "runtime_probe": "passed" if available else "failed",
         }
 
-    def _command(self, argv: Sequence[str], workspace: Path) -> list[str]:
+    def _seccomp_filter(self):
+        """Build a conservative libseccomp deny-list for the project process."""
+        enabled = os.getenv("TOMOS_SECCOMP_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
+        required = os.getenv("TOMOS_SECCOMP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
+        if not enabled:
+            if required:
+                raise SandboxUnavailable("Seccomp is required but disabled.")
+            return None
+        library = None
+        for name in ("libseccomp.so.2", "libseccomp.so"):
+            try:
+                library = ctypes.CDLL(name, use_errno=True)
+                break
+            except OSError:
+                continue
+        if library is None:
+            if required:
+                raise SandboxUnavailable("Seccomp is required but libseccomp is unavailable.")
+            return None
+        library.seccomp_init.argtypes = [ctypes.c_uint32]
+        library.seccomp_init.restype = ctypes.c_void_p
+        library.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+        library.seccomp_syscall_resolve_name.restype = ctypes.c_int
+        library.seccomp_rule_add.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint]
+        library.seccomp_rule_add.restype = ctypes.c_int
+        library.seccomp_export_bpf.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        library.seccomp_export_bpf.restype = ctypes.c_int
+        library.seccomp_release.argtypes = [ctypes.c_void_p]
+        library.seccomp_release.restype = None
+        context = library.seccomp_init(0x7FFF0000)
+        if not context:
+            raise SandboxUnavailable("Could not initialise seccomp.")
+        output = tempfile.TemporaryFile()
+        try:
+            blocked = (
+                "mount", "umount2", "pivot_root", "ptrace", "process_vm_readv",
+                "process_vm_writev", "bpf", "keyctl", "add_key", "request_key",
+                "perf_event_open", "kexec_load", "kexec_file_load", "init_module",
+                "finit_module", "delete_module", "reboot", "swapon", "swapoff",
+                "setns", "unshare", "open_by_handle_at", "name_to_handle_at",
+                "userfaultfd", "iopl", "ioperm", "acct", "quotactl",
+            )
+            for syscall in blocked:
+                number = library.seccomp_syscall_resolve_name(syscall.encode("ascii"))
+                if number >= 0 and library.seccomp_rule_add(context, 0x00050000 | errno.EPERM, number, 0) != 0:
+                    raise OSError("Could not add seccomp rule: " + syscall)
+            if library.seccomp_export_bpf(context, output.fileno()) != 0:
+                raise OSError("Could not export seccomp BPF.")
+            output.seek(0)
+            output._tomos_library = library
+            output._tomos_context = context
+            return output
+        except OSError as exc:
+            output.close()
+            library.seccomp_release(context)
+            if required:
+                raise SandboxUnavailable("Could not prepare seccomp: " + str(exc)) from exc
+            return None
+
+    def _runtime_profile(self, name: str | None):
+        if not name:
+            return None
+        if not name.replace("-", "").replace("_", "").isalnum() or self._runtime_root is None:
+            raise SandboxUnavailable("Curated runtime is invalid or TOMOS_RUNTIME_ROOT is not configured.")
+        root = self._runtime_root / name
+        if self._runtime_root.is_symlink() or root.is_symlink() or (root / "runtime.json").is_symlink():
+            raise SandboxUnavailable("Curated runtime paths cannot contain symbolic links.")
+        try:
+            manifest = json.loads((root / "runtime.json").read_text(encoding="utf-8"))
+            if not root.is_dir() or manifest.get("name") != name:
+                raise ValueError("Runtime manifest does not match its directory.")
+            executables = manifest.get("executables")
+            if not isinstance(executables, dict) or not executables:
+                raise ValueError("Runtime manifest has no executable mappings.")
+            for command, relative in executables.items():
+                path = Path(relative)
+                if not isinstance(command, str) or not isinstance(relative, str) or path.is_absolute() or ".." in path.parts:
+                    raise ValueError("Invalid executable mapping.")
+                target = root / path
+                current = root
+                for part in path.parts:
+                    current = current / part
+                    if current.is_symlink():
+                        raise ValueError("Runtime executable symlink is not allowed.")
+                if not target.is_file() or not os.access(target, os.X_OK):
+                    raise ValueError("Runtime executable is missing or not executable: " + relative)
+            return root, manifest
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            raise SandboxUnavailable("Curated runtime '" + name + "' is invalid: " + str(exc)) from exc
+
+    def runtime_catalog(self):
+        if self._runtime_root is None:
+            return {"configured": False, "runtimes": [], "reason": "TOMOS_RUNTIME_ROOT is not configured."}
+        try:
+            if self._runtime_root.is_symlink() or not self._runtime_root.is_dir():
+                raise OSError("Runtime root is not a trusted directory.")
+            runtimes = []
+            for item in sorted(self._runtime_root.iterdir()):
+                if item.is_dir() and not item.is_symlink():
+                    try:
+                        _, manifest = self._runtime_profile(item.name)
+                        runtimes.append({"name": item.name, "version": str(manifest.get("version", "unknown")),
+                                         "executables": sorted(manifest["executables"])})
+                    except SandboxUnavailable:
+                        continue
+            return {"configured": True, "runtimes": runtimes, "reason": None}
+        except OSError as exc:
+            return {"configured": True, "runtimes": [], "reason": str(exc)}
+
+    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None) -> list[str]:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
         candidate = workspace.absolute()
@@ -183,8 +297,12 @@ class SandboxRunner:
         if not candidate.is_dir():
             raise SandboxUnavailable("Workspace directory is unavailable.")
         workspace = candidate
+        profile = self._runtime_profile(runtime)
         command = [self._bwrap, "--die-with-parent", "--new-session", "--unshare-all",
                    "--clearenv", "--ro-bind", "/usr", "/usr"]
+        if profile:
+            runtime_path, manifest = profile
+            command.extend(["--ro-bind", str(runtime_path), "/opt/tomos-runtime"])
         for source in ("/bin", "/sbin", "/lib", "/lib64"):
             if Path(source).exists():
                 command.extend(["--ro-bind", source, source])
@@ -195,9 +313,16 @@ class SandboxRunner:
                         "--dir", "/workspace", "--bind", str(workspace), "/workspace",
                         "--chdir", "/workspace", "--setenv", "HOME", "/tmp",
                         "--setenv", "TMPDIR", "/tmp", "--setenv", "CI", "1",
-                        "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
+                        "--setenv", "PATH", ("/opt/tomos-runtime/bin:/usr/local/bin:/usr/bin:/bin"
+                                                   if profile else "/usr/local/bin:/usr/bin:/bin"),
                         "--setenv", "LANG", "C.UTF-8", "--"])
-        command.extend(argv)
+        actual_argv = list(argv)
+        if profile:
+            relative = manifest["executables"].get(argv[0])
+            if not relative:
+                raise SandboxUnavailable("Curated runtime does not provide executable: " + argv[0])
+            actual_argv[0] = "/opt/tomos-runtime/" + relative
+        command.extend(actual_argv)
         return command
 
     @staticmethod
