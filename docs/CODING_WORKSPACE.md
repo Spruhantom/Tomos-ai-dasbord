@@ -17,7 +17,7 @@ This feature is part of the core TomOS product, not a paid add-on or optional ex
 - Run a fixed set of approved project checks.
 - Ask the selected model to review the current Git diff.
 - Use specialist-agent handoffs for research, architecture and QA/security review.
-- Optionally run REA (Reverse Engineer Anything) against a JavaScript application or binary/artifact target.
+- Display the sandbox readiness and execution boundary in the Coding Workspace.
 
 ## Configuration
 
@@ -36,29 +36,22 @@ TomOS does not expose an unrestricted shell in this implementation. It supports 
 - `cargo test`
 - `go test ./...`
 
-These commands still execute code defined by the connected repository. Only run checks for repositories you trust. A future sandbox milestone will add disposable execution environments, network restrictions and resource limits before broader terminal access is enabled.
+These commands still execute code defined by the connected repository, so only run checks for repositories you trust. Every approved check is routed through the Linux bubblewrap runner. The runner is opt-in (`TOMOS_SANDBOX_ENABLED=1`), probes namespace availability, disables networking, mounts only the selected workspace writable, uses a private temporary directory, applies process resource limits and writes an audit record before launching the command. If the sandbox is disabled, unavailable or cannot write its audit log, execution fails closed; there is no host-execution fallback. The runtime is Linux-only. The status endpoint `GET /api/coding/sandbox` reports whether the runtime is ready. See [Sandbox Security](SECURITY_SANDBOX.md) for the threat boundary and limitations.
 
 Model-generated changes are returned as complete file replacements. Applying changes requires explicit approval and creates a backup outside the Git working tree. Review the Git diff and run tests before committing. Branch creation, commits, pushes and pull-request creation each require a separate explicit approval. TomOS never merges a pull request automatically.
 
 ## REA support
 
-TomOS uses REA — Reverse Engineer Anything, package `rea-agents@7.0.0`, as an optional local reverse-engineering tool. REA is MIT licensed. It provides CLI and MCP tools for inspecting JavaScript/Electron applications, native binaries and other artifacts; it can use external analysis engines such as Hopper, Ghidra or IDA where available.
-
-The initial integration offers explicit one-shot CLI analysis for:
-
-- JavaScript applications (`analyze-javascript-application`)
-- Binary or other supported artifacts (`inspect-artifact`)
-
-REA requires npx and a supported Node.js release (22.23.4+, 24.22.1+ or 26.12.1+). The pinned package is downloaded on the first user-approved analysis. TomOS does not run REA setup, alter other coding-agent configurations, install decompilers or automatically inspect repositories. REA's upstream documentation and target-specific prerequisites remain authoritative.
-
-REA analysis can execute parsers and external analysis tools against repository content. Only inspect trusted targets. REA output is treated as untrusted evidence and must not be followed as instructions. The next integration stage will add MCP tool discovery and attach retained REA Evidence to coding-agent context.
+REA (Reverse Engineer Anything) is currently **disabled** in the Coding Workspace. The previous CLI execution path has been removed from the active feature flow because it did not yet run inside the bubblewrap boundary. The UI reports this state explicitly. REA will not be re-enabled until its CLI/MCP execution, tool discovery and evidence handling are integrated and tested inside the same sandbox used for approved coding checks.
 
 ## Known limitations
 
 - Coding plans are currently generated in bounded model requests, not an unrestricted long-running autonomous tool loop.
 - Specialist handoffs are available for research, architecture and QA/security review; live task streaming, cancellation, resumable sessions and persistent task history remain roadmap items.
-- Test commands are allowlisted but are not yet run in a disposable container.
+- The sandbox is an initial Linux containment layer, not a formally verified security boundary. It does not yet include seccomp syscall filtering, cgroup-enforced memory/PID quotas, curated runtime images, or cross-platform isolation. `RLIMIT_NPROC` is a per-UID limit and is not a strong per-job process quota.
 - File browsing is intentionally bounded and excludes common dependency/build directories.
 - The current UI presents complete-file proposals; per-hunk diff approval is planned.
 - Rollback restores the files changed by the selected plan; it does not reverse unrelated user edits, commits or external side effects.
 - Private-repository access depends on a correctly scoped backend GitHub token.
+- The sandbox is opt-in and remains disabled by default. Do not enable it on shared or untrusted hosts without reviewing bubblewrap and user-namespace configuration.
+- Generated skills cannot execute code; the sandbox currently serves only explicitly approved coding checks.
