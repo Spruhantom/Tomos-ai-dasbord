@@ -529,8 +529,6 @@ class SandboxRunner:
 
     def _anchor_audit_segment(self, segment: Path, key: bytes | None) -> None:
         receipt = segment.with_suffix(segment.suffix + ".anchor.json")
-        if receipt.exists():
-            return
         endpoint = os.getenv("TOMOS_AUDIT_ANCHOR_URL", "").strip()
         required = os.getenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "0").lower() in {"1", "true", "yes"}
         if not endpoint:
