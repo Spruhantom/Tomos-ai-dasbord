@@ -322,7 +322,10 @@ def test_full_rootfs_requires_digest_and_rejects_symlinks(tmp_path, monkeypatch)
     with pytest.raises(SandboxUnavailable, match="rootfs_sha256"):
         runner._runtime_profile("python")
 
-    (rootfs / "usr/bin/linked-python").symlink_to("../../../../../etc/passwd")
+    outside = tmp_path / "outside"
+    outside.write_text("outside", encoding="utf-8")
+    import os
+    (rootfs / "usr/bin/linked-python").symlink_to(os.path.relpath(outside, rootfs / "usr/bin"))
     linked_manifest = {
         "name": "python", "rootfs": "rootfs", "rootfs_sha256": "0" * 64,
         "executables": {"python": "usr/bin/python3"}
