@@ -1,0 +1,51 @@
+# Linux installation
+
+## One command
+
+Run this in a terminal as your normal desktop user:
+
+    curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash
+
+The installer supports Ubuntu/Debian-family, Fedora/RHEL-family and Arch-family distributions. It requires Python 3.11+, Node.js 18+, npm, Git and a systemd user session. If system prerequisites are missing, it uses the distribution package manager through sudo. The application, Python environment, Node dependencies, services and data remain owned by your user.
+
+## What it does
+
+1. Installs missing system prerequisites.
+2. Clones TomOS into ~/.local/opt/tomos-ai-command-centre, or fast-forwards an existing clean checkout.
+3. Creates a private backend virtual environment and installs FastAPI plus Piper TTS.
+4. Installs frontend dependencies and creates a production build.
+5. Creates and enables user services for the API (127.0.0.1:8000) and web UI (127.0.0.1:4173).
+6. Starts the services, checks their health, and asks the backend to download the curated British English Piper voice. The voice files are checked against pinned catalogue digests.
+7. Adds a desktop application entry and a launcher at ~/.local/bin/tomos-ai-command-centre.
+
+Open http://127.0.0.1:4173 in a browser. Services start automatically on the next desktop login.
+
+## Options
+
+Install without Piper:
+
+    curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --no-piper
+
+Install without automatically starting/opening the dashboard:
+
+    curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --no-launch
+
+## Service management
+
+    systemctl --user status tomos-ai-backend tomos-ai-frontend
+    systemctl --user stop tomos-ai-backend tomos-ai-frontend
+    systemctl --user start tomos-ai-backend tomos-ai-frontend
+    journalctl --user -u tomos-ai-backend -n 100
+
+## Paths and network exposure
+
+- Application checkout: ~/.local/opt/tomos-ai-command-centre
+- User data and downloaded voices: ~/.local/share/tomos-ai-command-centre
+- User services: ~/.config/systemd/user/
+- Desktop entry: ~/.local/share/applications/tomos-ai-command-centre.desktop
+
+Both services bind to loopback only. The installer does not expose the dashboard or API to the LAN. Provider credentials and GitHub tokens should remain in the backend environment; do not put secrets into shell command lines or committed files.
+
+The installer does not install a local LLM runtime or download a large GGUF chat model. Configure a provider in the dashboard or install a trusted llama.cpp runtime separately. The Piper voice download is about 60 MB and can be retried from Voice Centre if the network is unavailable during setup.
+
+To update later, run the same one-line command again. The installer only fast-forwards a clean existing checkout and refuses to overwrite local source changes.

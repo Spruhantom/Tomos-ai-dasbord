@@ -24,6 +24,18 @@ A local-first, voice-first AI workspace for Linux desktop and the web. TomOS bri
 
 The Models & Providers page can start one local `llama-server` process for a downloaded GGUF model. Install a trusted llama.cpp build separately and make `llama-server` available on `PATH`, or set `TOMOS_LLAMA_SERVER` to its absolute path. TomOS binds the inference server to `127.0.0.1` and exposes it through the normal provider/chat interface. See [local model setup](docs/LOCAL_MODELS.md).
 
+## One-command Linux install
+
+On Ubuntu/Debian, Fedora/RHEL, and Arch-based desktop Linux, install the dashboard with one command:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash
+```
+
+The installer checks prerequisites, clones or safely fast-forwards the repository in `~/.local/opt/tomos-ai-command-centre`, creates an isolated Python environment, installs the backend and Piper runtime, builds the frontend, and configures per-user systemd services. It then starts the dashboard locally and requests the checksum-verified British English Piper voice download. Open `http://127.0.0.1:4173` after installation. No root login is used for the application or Python packages; `sudo` is only used when system prerequisites need installing.
+
+To install without Piper, use `curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --no-piper`. Add `--no-launch` to install without opening the dashboard. Python 3.11+, Node.js 18+, and a systemd user session are required for automatic service management. The app binds to localhost and is not exposed to the network by default.
+
 ## Run locally
 
 ### Frontend
@@ -55,6 +67,7 @@ Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env.local` if the ba
 
 ## Documentation
 
+- [Linux one-command installation](docs/INSTALL_LINUX.md)
 - [AI provider setup](docs/PROVIDERS.md)
 - [Local models and llama.cpp runtime](docs/LOCAL_MODELS.md)
 - [Offline Moonshine speech recognition](docs/OFFLINE_VOICE.md)
