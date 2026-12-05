@@ -116,8 +116,11 @@ def test_curated_runtime_can_use_a_full_read_only_rootfs(tmp_path, monkeypatch):
     executable = rootfs / "usr/bin/python3"
     executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     executable.chmod(0o755)
+    from app.sandbox_runner import SandboxRunner
+    rootfs_digest = SandboxRunner._rootfs_sha256(rootfs)
     (image / "runtime.json").write_text(json.dumps({
         "name": "python", "version": "3.12", "rootfs": "rootfs",
+        "rootfs_sha256": rootfs_digest,
         "executables": {"python": "usr/bin/python3"}
     }), encoding="utf-8")
     monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
@@ -208,3 +211,55 @@ def test_job_manager_limits_concurrency_and_one_job_per_workspace(tmp_path):
                 break
             time.sleep(0.01)
         assert job["status"] == "succeeded"
+
+
+def test_full_rootfs_digest_rejects_tampering(tmp_path, monkeypatch):
+    from app.sandbox_runner import SandboxRunner, SandboxUnavailable
+
+    root = tmp_path / "runtimes"
+    image = root / "python"
+    rootfs = image / "rootfs"
+    for directory in ("proc", "dev", "tmp", "usr/bin"):
+        (rootfs / directory).mkdir(parents=True, exist_ok=True)
+    executable = rootfs / "usr/bin/python3"
+    executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+    executable.chmod(0o755)
+    digest = SandboxRunner._rootfs_sha256(rootfs)
+    (image / "runtime.json").write_text(json.dumps({
+        "name": "python", "version": "3.12", "rootfs": "rootfs",
+        "rootfs_sha256": digest, "executables": {"python": "usr/bin/python3"}
+    }), encoding="utf-8")
+    monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
+    runner = SandboxRunner(tmp_path / "data")
+    executable.write_text("#!/bin/sh\\necho tampered\\n", encoding="utf-8")
+    with pytest.raises(SandboxUnavailable, match="SHA-256"):
+        runner._runtime_profile("python")
+
+
+def test_full_rootfs_requires_digest_and_rejects_symlinks(tmp_path, monkeypatch):
+    from app.sandbox_runner import SandboxRunner, SandboxUnavailable
+
+    root = tmp_path / "runtimes"
+    image = root / "python"
+    rootfs = image / "rootfs"
+    for directory in ("proc", "dev", "tmp", "usr/bin"):
+        (rootfs / directory).mkdir(parents=True, exist_ok=True)
+    executable = rootfs / "usr/bin/python3"
+    executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
+    executable.chmod(0o755)
+    (image / "runtime.json").write_text(json.dumps({
+        "name": "python", "rootfs": "rootfs",
+        "executables": {"python": "usr/bin/python3"}
+    }), encoding="utf-8")
+    monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
+    runner = SandboxRunner(tmp_path / "data")
+    with pytest.raises(SandboxUnavailable, match="rootfs_sha256"):
+        runner._runtime_profile("python")
+    (rootfs / "usr/bin/linked-python").symlink_to(executable)
+    (image / "runtime.json").write_text(json.dumps({
+        "name": "python", "rootfs": "rootfs",
+        "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs) if False else "0" * 64,
+        "executables": {"python": "usr/bin/python3"}
+    }), encoding="utf-8")
+    with pytest.raises(SandboxUnavailable, match="symlink"):
+        runner._runtime_profile("python")

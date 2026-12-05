@@ -10,6 +10,8 @@ import json
 import os
 import ctypes
 import errno
+import hashlib
+import stat
 import tempfile
 import platform
 import shutil
@@ -276,6 +278,34 @@ class SandboxRunner:
                 raise SandboxUnavailable("Could not prepare seccomp: " + str(exc)) from exc
             return None
 
+    @staticmethod
+    def _rootfs_sha256(root: Path) -> str:
+        """Hash a rootfs tree deterministically; reject links and special files."""
+        digest = hashlib.sha256()
+        for current, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+            current_path = Path(current)
+            dirnames.sort()
+            filenames.sort()
+            for dirname in list(dirnames):
+                entry = current_path / dirname
+                info = entry.lstat()
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                    raise ValueError("Runtime rootfs contains a symlink or non-directory entry.")
+                relative = entry.relative_to(root).as_posix().encode("utf-8")
+                digest.update(b"D" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]))
+            for filename in filenames:
+                entry = current_path / filename
+                info = entry.lstat()
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Runtime rootfs contains a symlink or special file.")
+                relative = entry.relative_to(root).as_posix().encode("utf-8")
+                digest.update(b"F" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]))
+                with entry.open("rb") as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                digest.update(bytes([0]))
+        return digest.hexdigest()
+
     def _runtime_profile(self, name: str | None):
         if not name:
             return None
@@ -304,6 +334,14 @@ class SandboxRunner:
                 image_root = root / rootfs_rel
                 if image_root.is_symlink() or not image_root.is_dir():
                     raise ValueError("Runtime rootfs directory is unavailable or symlinked.")
+                expected_digest = manifest.get("rootfs_sha256")
+                if not isinstance(expected_digest, str) or len(expected_digest) != 64 or any(
+                    character not in "0123456789abcdef" for character in expected_digest
+                ):
+                    raise ValueError("Full rootfs runtime must declare a lowercase rootfs_sha256 digest.")
+                actual_digest = self._rootfs_sha256(image_root)
+                if actual_digest != expected_digest:
+                    raise ValueError("Runtime rootfs SHA-256 does not match its manifest.")
                 for mountpoint in ("proc", "dev", "tmp"):
                     if not (image_root / mountpoint).is_dir():
                         raise ValueError("Runtime rootfs is missing /" + mountpoint)
