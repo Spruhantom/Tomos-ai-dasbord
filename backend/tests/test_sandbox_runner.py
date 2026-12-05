@@ -347,3 +347,16 @@ def test_audit_log_rotates_automatically_at_configured_size(tmp_path, monkeypatc
     runner._audit({"event": "after-rotation"})
     assert list(tmp_path.glob("sandbox-audit.*.jsonl"))
     assert "segment_checkpoint" in runner.audit_path.read_text(encoding="utf-8")
+
+
+def test_command_mounts_source_read_only_and_output_separately(tmp_path, monkeypatch):
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    workspace = tmp_path / "snapshot"
+    workspace.mkdir()
+    output = tmp_path / "output"
+    command = runner._command(["pytest", "-q"], workspace, read_only_source=True, output_dir=output)
+    source_mount = command.index("--ro-bind")
+    assert command[source_mount:source_mount + 3] == ["--ro-bind", str(workspace), "/workspace"]
+    output_mount = command.index("--bind", source_mount + 3)
+    assert command[output_mount:output_mount + 3] == ["--bind", str(output), "/output"]
