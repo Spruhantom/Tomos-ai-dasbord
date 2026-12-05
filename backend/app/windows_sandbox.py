@@ -93,7 +93,7 @@ class WindowsSandboxRunner:
             class MANDATORY_LABEL(Structure):
                 _fields_ = [("Label", SID_AND_ATTRIBUTES)]
             label = MANDATORY_LABEL(SID_AND_ATTRIBUTES(sid, 0x20))
-            if not advapi.SetTokenInformation(restricted, 25, byref(label), sizeof(label)):
+            if not advapi.SetTokenInformation(restricted, 25, byref(label), sizeof(label) + advapi.GetLengthSid(sid)):
                 kernel.LocalFree(sid)
                 raise WindowsSandboxUnavailable("Could not set low-integrity token level.")
             kernel.LocalFree(sid)
@@ -102,9 +102,11 @@ class WindowsSandboxRunner:
             if not job:
                 raise WindowsSandboxUnavailable("Could not create Windows Job Object.")
             limits = EXTENDED_LIMITS()
-            limits.BasicLimitInformation.LimitFlags = 0x00002000 | 0x00000008 | 0x00000100 | 0x00000200
+            limits.BasicLimitInformation.LimitFlags = 0x00002000 | 0x00000008 | 0x00000100 | 0x00000200 | 0x00000002
             limits.BasicLimitInformation.ActiveProcessLimit = 64
+            limits.BasicLimitInformation.PerProcessUserTimeLimit = 300 * 10_000_000
             limits.ProcessMemoryLimit = 2 * 1024**3
+            limits.JobMemoryLimit = 2 * 1024**3
             if not kernel.SetInformationJobObject(job, 9, byref(limits), sizeof(limits)):
                 raise WindowsSandboxUnavailable("Could not apply Windows Job Object limits.")
 
@@ -117,7 +119,7 @@ class WindowsSandboxRunner:
             startup.hStdOutput, startup.hStdError = out_handle, err_handle
             startup.hStdInput = wintypes.HANDLE(0)
             command_line = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
-            env = ctypes.create_unicode_buffer("PATH=C:\\Windows\\System32;C:\\Windows;CI=1\0\0")
+            env = ctypes.create_unicode_buffer("PATH=C:\\Windows\\System32;C:\\Windows\0SystemRoot=C:\\Windows\0TEMP=C:\\Windows\\Temp\0CI=1\0\0")
             flags = 0x00000004 | 0x00000400
             if not advapi.CreateProcessAsUserW(restricted, None, command_line, None, None, True,
                                                flags, env, str(workspace), byref(startup), byref(process)):
