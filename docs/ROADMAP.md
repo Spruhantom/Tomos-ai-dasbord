@@ -1,74 +1,118 @@
-# Development roadmap
+# TomOS AI Dashboard — Development Roadmap
 
-## Milestone 1 — Foundation
-- [x] Initialise repository and project documentation
-- [x] Create responsive dashboard shell
-- [x] Add voice dictation using browser speech recognition where supported
-- [x] Add FastAPI health endpoint
-- [x] Add automated frontend build and backend API checks to CI
+This roadmap sets the development order for TomOS AI Dashboard. The primary product goal is a capable **local-first AI assistant**: core chat, models and voice should work on the user's own machine wherever practical. Cloud providers and rented GPUs are optional extensions, not requirements.
 
-## Milestone 2 — Real AI conversations
-- [x] LM Studio OpenAI-compatible adapter and endpoints
-- [x] Ollama local provider adapter and unified model discovery
-- [x] OpenAI cloud provider adapter with backend-only API key
-- [x] Shared provider selection and unified chat API
-- [x] LM Studio model discovery and selection UI
-- [x] Multi-provider selection UI and model-aware chat UX
-- [x] Hardware-aware local LLM discovery: scan browser-visible PC specs, adjust RAM/VRAM and rank Hugging Face GGUF models
-- [x] Browse GGUF files in a selected Hugging Face repository
-- [x] Download GGUF files into the local model library with SHA-256 verification when upstream metadata provides it
-- [x] Show download progress, cancel active downloads, list installed model files and delete local files
-- [ ] Load installed models into a managed llama.cpp-compatible runtime and expose them as chat providers
-- [x] Streaming chat API and browser-persisted conversation history
+## Priority 1 — Complete the local AI runtime
 
-## Milestone 3 — Voice-first assistant
-- [x] Add a downloadable catalogue of optional offline speech engines/models (Moonshine Voice, Whisper.cpp Tiny and VOSK Small)
-- [ ] Integrate a selectable local streaming speech-to-text runtime into the Voice Centre
-- [x] Optional browser speech synthesis for AI replies with interrupt/cancel
+- [ ] Review and merge the managed llama.cpp runtime work after final review and validation
+- [ ] Detect whether a compatible `llama-server` executable is installed
+- [ ] Provide clear setup guidance for supported operating systems and architectures
+- [ ] Load downloaded GGUF models from the TomOS model library into the managed runtime
+- [ ] Expose the running local model through the normal chat and streaming APIs
+- [ ] Support model start, stop, switching and active-model protection
+- [ ] Report missing binaries, incompatible models, startup failures and resource problems clearly
+- [ ] Add runtime lifecycle, API and UI integration tests
+- [ ] Perform a real local inference smoke test on supported hardware
+
+## Priority 2 — Complete offline voice
+
+### Speech recognition (STT)
+- [x] Add a catalogue of optional offline speech engines/models (Moonshine Voice, Whisper.cpp Tiny and VOSK Small)
+- [ ] Integrate a selectable local speech-to-text runtime into the Voice Centre
+- [ ] Support model installation, selection, status and removal
+- [ ] Add microphone streaming, partial/final transcripts and cancellation
+- [ ] Show clear hardware, model, microphone and runtime errors
+- [ ] Verify that offline recognition works without an internet connection
+
+### Speech synthesis (TTS)
+- [x] Add optional Piper British English voice-model download references
+- [ ] Integrate Piper as a managed offline TTS runtime
+- [ ] Support voice installation, voice switching, playback and interruption
+- [ ] Make the British Executive/JARVIS-style voice profile configurable for local Piper voices
+- [ ] Add offline playback tests and a real-device smoke test
+
+### Existing voice experience
+- [x] Browser speech synthesis with interrupt/cancel
 - [x] Configurable JARVIS-style British voice profile with voice selection, rate/pitch controls and preview
-- [x] Add optional Piper British English voice-model download links
-- [ ] Integrate Piper as a managed offline TTS runtime with model installation, voice switching and playback
-- [x] Click-to-talk browser dictation with interruption of spoken replies
-- [x] Explain unsupported browsers, blocked microphone access, missing devices, no-speech and recognition-service errors in the cockpit
-- [x] Animated holographic AI core with standby, online, listening and thinking states
-- [x] Dedicated full-screen AI Assistant and Voice Centre cockpit views
-- [x] Live microphone-level visualiser driven by a Web Audio analyser, session telemetry and conversation controls
-- [ ] Voice command intent routing with confirmation for consequential actions
+- [x] Click-to-talk browser dictation where supported
+- [x] Voice Centre cockpit, microphone visualiser and session telemetry
 
-## Milestone 4 — Workflow and agents
-- [x] Linear visual workflow canvas with prompt, agent and output nodes
-- [x] Sequential workflow execution API using each agent's assigned model
-- [x] Agent profile creation, listing and deletion APIs
-- [x] Direct agent task execution
-- [x] Browser-local workflow definitions and run history
-- [x] Drag-and-drop reordering on the linear workflow canvas
-- [x] Conditional branch nodes with deterministic text matching, true/false routing and explicit end-of-branch steps
-- [x] Workflow execution trace UI with per-step duration, output inspection and branch decision details
-- [x] Server-sent events for live node-started, node-completed, workflow-completed and error events
-- [x] Live workflow execution map with animated active node/connector states and highlighted branch destination
-- [x] Drag-and-drop node ordering and direct TRUE/FALSE branch destination editing in the visual map
-- [x] Surface failed nodes in the execution map and trace when a step raises an error
-- [x] Persistent SQLite storage for agent profiles
-- [x] Persistent shared workflow definitions and run history using the backend SQLite workspace
-- [x] Persistent SQLite registry for reusable instruction-only agent skills
-- [x] AI-generated skill draft endpoint for missing capabilities, pending explicit approval
-- [ ] Skill validation pipeline: schema checks, tests, sandboxed dry runs and security review
-- [x] Explicit user approval required before activating a generated skill (no tool permissions are granted)
-- [x] Skills workspace UI to draft, review and approve generated skills
-- [x] Assign approved skills to agents and include them in agent/workflow model context
-- [ ] Agent permission scopes, tool access and multi-agent handoffs
+## Priority 3 — Finish the Vast.ai Cloud GPU Centre
 
-## Milestone 5 — Self-extending agent skills
-- [x] Assess assigned tasks for missing capabilities and offer an instruction-only skill draft for approval
-- [x] Ask the selected AI model to draft a structured, instruction-only skill specification from task requirements
-- [ ] Validate generated skills against a defined schema, required tests and policy/security checks
-- [ ] Run generated skills in an isolated, least-privilege sandbox with resource limits
-- [ ] Show the proposed skill, permissions, test results and intended effects for user review
-- [ ] Require explicit approval before saving, activating or allowing a generated skill to access tools/data
+- [x] Search on-demand GPU offers by GPU, VRAM and hourly price ceiling
+- [x] Add confirmed instance rental, listing, start, stop and destroy controls
+- [x] Deploy a selected public Hugging Face GGUF using a managed llama.cpp CUDA server
+- [x] Route inference through a backend-managed SSH tunnel instead of exposing a public model port
+- [x] Keep API keys and SSH private-key material on the backend and redact secrets from API responses
+- [ ] Improve first-time SSH host-key verification and onboarding in the dashboard
+- [ ] Improve deployment progress, timeout handling, recovery and actionable error messages
+- [ ] Make compute, storage and bandwidth cost implications clear before and during use
+- [ ] Test a real deployment with a user-configured Vast.ai API key and a verified host key
+- [ ] Test reconnect, stop, destroy and cleanup behaviour against a real instance
+
+Cloud GPU use must remain optional and require explicit confirmation before charges or destructive actions. Never imply a GPU has been rented unless a real deployment has been completed.
+
+## Priority 4 — Secure and improve agents and skills
+
+- [x] Create and run agent profiles and sequential workflows
+- [x] Persist agent profiles, shared workflows, run history and reusable instruction-only skills
+- [x] Draft skills for missing capabilities and require approval before activation
+- [ ] Validate generated skills against a strict schema
+- [ ] Add required tests, policy/security checks and sandboxed dry runs
+- [ ] Run skills in an isolated, least-privilege sandbox with resource and time limits
+- [ ] Show proposed permissions, data access, intended effects and test results before approval
+- [ ] Add explicit agent permission scopes and controlled tool access
+- [ ] Add multi-agent handoffs with bounded delegation and clear execution traces
 - [ ] Add skill versioning, provenance, audit history, rollback and disable controls
-- [ ] Reuse approved skills across agents; do not silently rewrite or self-grant permissions to existing skills
+- [ ] Prevent skills or agents from silently granting themselves permissions or changing approved skills
 
-## Milestone 6 — Desktop and release
-- [ ] Tauri Linux application
-- [ ] Packaging and installer
-- [ ] CI builds, tests and release artifacts
+## Priority 5 — Add safe voice-command routing
+
+- [ ] Route spoken requests to supported dashboard actions and workflows
+- [ ] Add configurable command phrases and intent recognition
+- [ ] Support navigation, playback controls and other low-risk actions
+- [ ] Require explicit confirmation for consequential actions (including rentals, deletion and external actions)
+- [ ] Show what the assistant understood and what action it intends to take
+- [ ] Add tests for ambiguous commands, cancellations, denied actions and confirmation flows
+- [ ] Evaluate optional wake-word support without requiring cloud services
+
+## Priority 6 — Desktop application and releases
+
+- [ ] Build a Tauri Linux desktop application
+- [ ] Integrate backend/runtime lifecycle with desktop startup and shutdown
+- [ ] Create Linux packaging and an installer
+- [ ] Add signed/versioned release artifacts and update guidance
+- [ ] Add CI builds and smoke tests for desktop packages
+- [ ] Evaluate Windows desktop support after the Linux release path is stable
+
+## Existing foundations — completed
+
+### Dashboard and providers
+- [x] Responsive dashboard shell and navigation
+- [x] FastAPI backend and health endpoint
+- [x] LM Studio, Ollama and OpenAI-compatible provider adapters
+- [x] Unified provider selection, model discovery and chat API
+- [x] Streaming chat and browser-persisted conversation history
+
+### Model discovery and library
+- [x] Hardware-aware local LLM recommendations using available PC specifications
+- [x] Hugging Face GGUF repository/file discovery
+- [x] Local GGUF downloads with progress and cancellation
+- [x] Installed model inventory and deletion controls
+- [x] SHA-256 verification when upstream metadata provides a trusted hash
+
+### Workflows and dashboard experience
+- [x] Visual workflow canvas with prompt, agent and output nodes
+- [x] Sequential workflow execution and conditional branches
+- [x] Live execution events, map and per-step trace
+- [x] Persistent shared workflow definitions and run history
+- [x] Full-screen AI Assistant and Voice Centre cockpit views
+- [x] Automated backend and frontend checks in CI
+
+## Delivery principles
+
+1. **Local-first:** local chat and voice must not depend on a cloud account.
+2. **Optional cloud:** cloud APIs and rented GPUs are opt-in and clearly identify costs and data leaving the device.
+3. **Security before autonomy:** agents and generated skills receive no permissions by default; consequential actions require approval.
+4. **Test before marking complete:** a feature is not complete merely because its code builds. Integration and practical smoke tests are required where applicable.
+5. **No unverified claims:** rented resources, offline operation, hardware compatibility and release availability must be confirmed by real tests.
