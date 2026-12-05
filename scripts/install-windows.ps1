@@ -93,7 +93,7 @@ $Web = "http://127.0.0.1:4173"
 $Log = Join-Path $DataDir "logs"
 New-Item -ItemType Directory -Force -Path $Log | Out-Null
 function IsUp([string]$u) { try { Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 2 | Out-Null; return $true } catch { return $false } }
-function Launch([string]$name,[string]$exe,[string[]]$args,[string]$cwd) {
+function Launch([string]$name,[string]$exe,[string]$args,[string]$cwd) {
   $pidFile = Join-Path $DataDir "$name.pid"
   if (Test-Path $pidFile) {
     $old = 0
@@ -108,11 +108,13 @@ if (-not (IsUp "$Api/health")) {
   $env:TOMOS_DATA_DIR = $DataDir
   $env:TOMOS_PIPER_BIN = Join-Path $AppDir "backend\.venv\Scripts\piper.exe"
   $env:PYTHONUNBUFFERED = "1"
-  Launch "backend" (Join-Path $AppDir "backend\.venv\Scripts\python.exe") @("-m","uvicorn","app.main:app","--host","127.0.0.1","--port","8000") (Join-Path $AppDir "backend")
+  Launch "backend" (Join-Path $AppDir "backend\.venv\Scripts\python.exe") "-m uvicorn app.main:app --host 127.0.0.1 --port 8000" (Join-Path $AppDir "backend")
 }
 if (-not (IsUp "$Web/")) {
-  $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
-  Launch "frontend" $npm @("run","preview","--","--host","127.0.0.1","--port","4173","--strictPort") (Join-Path $AppDir "frontend")
+  $node = (Get-Command node.exe -ErrorAction Stop).Source
+  $vite = Join-Path $AppDir "frontend\node_modules\vite\bin\vite.js"
+  $arguments = '"' + $vite + '" preview --host 127.0.0.1 --port 4173 --strictPort'
+  Launch "frontend" $node $arguments (Join-Path $AppDir "frontend")
 }
 $ready = $false
 for ($i=0; $i -lt 60; $i++) {
