@@ -178,3 +178,33 @@ def test_failed_job_can_be_retried_only_with_approval(tmp_path):
             break
         time.sleep(0.01)
     assert retried["status"] == "succeeded"
+
+
+def test_job_manager_limits_concurrency_and_one_job_per_workspace(tmp_path):
+    import threading
+    import time
+
+    release = threading.Event()
+
+    class BlockingSandbox(FakeSandbox):
+        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+            release.wait(2)
+            return subprocess.CompletedProcess(command, 0, "done", "")
+
+    workspace = fake_workspace(tmp_path)
+    workspace.sandbox = BlockingSandbox()
+    manager = CodingJobManager(workspace)
+    first = manager.start("workspace-1", "pytest", True)
+    with pytest.raises(ValueError, match="already active"):
+        manager.start("workspace-1", "pytest", True)
+    second = manager.start("workspace-2", "pytest", True)
+    with pytest.raises(ValueError, match="at most 2"):
+        manager.start("workspace-3", "pytest", True)
+    release.set()
+    for job_id in (first["id"], second["id"]):
+        for _ in range(200):
+            job = manager.get(job_id)
+            if job["status"] in {"succeeded", "failed", "cancelled"}:
+                break
+            time.sleep(0.01)
+        assert job["status"] == "succeeded"
