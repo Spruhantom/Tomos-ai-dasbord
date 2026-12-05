@@ -1,28 +1,28 @@
 # TomOS AI Command Centre
 
-A voice-first, all-in-one AI workspace for web and Linux desktop.
+A local-first, voice-first AI workspace for Linux desktop and the web. TomOS brings model chat, voice tools, workflows, specialist agents, a memory vault and an approval-based coding workspace into one dashboard.
 
-## Product direction
-- Responsive web application and Linux desktop shell (Tauri planned).
-- Voice-first assistant with text fallback, push-to-talk, speech recognition and spoken responses.
-- Cloud and local model providers behind a shared adapter interface.
-- Visual workflow builder, specialised agents and a planned self-extending skill system that can draft missing skills for validation and user approval.
-- Secure configuration: provider secrets stay server-side and are never committed.
+## Core capabilities
+
+- **AI chat:** shared provider interface for LM Studio, Ollama, OpenAI-compatible services and the TomOS-managed llama.cpp runtime, with streaming responses.
+- **Local models:** discover compatible Hugging Face GGUF models, download files into a local library, and load an installed model with llama.cpp.
+- **Voice centre:** browser dictation, spoken replies, a configurable British JARVIS-style voice profile and an offline speech-engine catalogue. Managed offline STT/TTS integration remains in progress.
+- **Workflows and agents:** sequential visual workflows, conditional branches, execution traces, persistent agent profiles and approved instruction-only skills.
+- **Memory Vault:** local SQLite notes with search, categories, tags, editing, export and explicit approval for AI-generated suggestions. Memory retrieval is optional and off by default.
+- **Coding Workspace:** connect GitHub repositories, browse source, request AI plans and proposed edits, approve changes, roll back, run allowlisted checks, review diffs and manage feature branches/commits/pull requests.
+- **REA integration:** optional, explicitly approved Reverse Engineer Anything CLI analysis for supported JavaScript applications and binary/artifact targets.
 
 ## Architecture
+
 - Frontend: React, TypeScript, Vite and CSS.
-- Backend: Python FastAPI.
-- Persistence: PostgreSQL (planned).
-- Local inference: LM Studio adapter and API integration implemented; Ollama planned.
-- Desktop: Tauri wrapper around the web frontend (planned).
+- Backend: Python 3.11+ with FastAPI.
+- Local persistence: SQLite and files under `~/.local/share/tomos-ai-command-centre` by default.
+- Model providers: LM Studio, Ollama, OpenAI and the managed llama.cpp adapter.
+- Desktop: Tauri Linux application is planned.
 
-## LM Studio API
+## Local llama.cpp runtime
 
-Configure and start LM Studio's Local Server, then run the backend. The API provides status, model discovery and non-streaming chat endpoints. See [AI provider setup](docs/PROVIDERS.md) for details and example requests.
-
-## Development status
-
-The dashboard shell, animated JARVIS-inspired AI core, dedicated AI Assistant and Voice Centre cockpit views, browser voice dictation, spoken replies with a configurable British JARVIS-style browser voice profile (voice selection, speed/pitch controls and preview), a Piper British voice model download option, a live microphone-level visualiser powered by the Web Audio analyser, and a downloadable offline speech module catalogue (Moonshine Voice, Whisper.cpp Tiny and VOSK Small); streaming chat, LM Studio/Ollama/OpenAI-compatible providers, model selection, a hardware-aware Hugging Face GGUF model finder (browser hardware scan, editable RAM/VRAM details, ranked recommendations, file selection, verified local downloads, progress, cancellation and model-library management), sequential workflows and specialist agents are implemented. Chat history and workflow definitions are currently browser-local; agent profiles remain process-local. A persistent SQLite skill registry supports AI-generated instruction-only skill drafts, explicit approval and reuse by agents/workflows. Before an agent runs a task, the backend can assess whether its current role and approved skills are sufficient; if a capability is missing, it creates a pending skill draft and waits for approval. Executable skill support, sandboxing and skill version history are not implemented yet.
+The Models & Providers page can start one local `llama-server` process for a downloaded GGUF model. Install a trusted llama.cpp build separately and make `llama-server` available on `PATH`, or set `TOMOS_LLAMA_SERVER` to its absolute path. TomOS binds the inference server to `127.0.0.1` and exposes it through the normal provider/chat interface. See [local model setup](docs/LOCAL_MODELS.md).
 
 ## Run locally
 
@@ -38,17 +38,25 @@ npm run dev
 cd backend
 python -m venv .venv
 source .venv/bin/activate
-pip install -e .
+pip install -e ".[dev]"
 uvicorn app.main:app --reload --port 8000
 ```
 
 Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env.local` if the backend is not on its default URL.
 
-## Security
+## Configuration and security
 
-Never put API keys in frontend environment variables or commit secrets. Use backend environment variables or a future encrypted settings store. Voice capture is user-initiated; the browser will request microphone permission.
+- Keep provider API keys and GitHub tokens in the backend environment. Never place secrets in frontend settings, browser storage or committed files.
+- Coding Workspace repository commands are restricted to an allowlist and require explicit user approval. They still execute code from the connected repository; only work with repositories you trust.
+- AI-generated code is proposed for review and is not applied until approved. Backups are created before edits.
+- REA is an optional external CLI. It is not bundled and runs only after explicit approval.
+- The Memory Vault is local but is **not encrypted at rest** in this release. Memory context is not sent to a model unless the user enables retrieval for that chat.
+- Voice capture is user-initiated and requires browser microphone permission. Browser speech features vary by browser and operating system.
 
+## Documentation
 
-## Workflows and agents
-
-The dashboard includes a visual sequential workflow builder and specialist AI agent workspace. The backend also exposes `/api/skills`, `/api/skills/draft`, `/api/skills/{skill_id}/approve` and `/api/agents/{agent_id}/prepare` for capability assessment before execution. Generated skills are stored as pending instruction-only drafts; after explicit approval they can be assigned to agents through `skill_ids` and are included in agent/workflow model context. No generated code is executed and no tool permissions are granted. See [provider and workspace API documentation](docs/PROVIDERS.md) for current API and storage limitations.
+- [AI provider setup](docs/PROVIDERS.md)
+- [Local models and llama.cpp runtime](docs/LOCAL_MODELS.md)
+- [Coding Workspace and REA](docs/CODING_WORKSPACE.md)
+- [Development roadmap](docs/ROADMAP.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
