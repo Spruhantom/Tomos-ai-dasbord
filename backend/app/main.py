@@ -8,7 +8,7 @@ import asyncio
 import json
 import time
 from app.model_recommender import recommend_huggingface_models
-from app import model_manager
+from app import model_manager, vast_client
 
 from app.providers.base import ProviderError
 from app.providers.lm_studio import LMStudioError, LMStudioProvider
@@ -140,6 +140,114 @@ async def delete_model(request: ModelFileRequest) -> dict:
     if not deleted:
         raise HTTPException(status_code=404, detail="Installed model file not found.")
     return {"deleted": True, "model_id": request.model_id, "filename": request.filename}
+
+
+class VastOfferSearch(BaseModel):
+    gpu_name: str = Field(default="", max_length=80)
+    min_vram_gb: float = Field(default=0, ge=0, le=2048)
+    max_hourly_usd: float = Field(default=2, gt=0, le=100)
+    limit: int = Field(default=20, ge=1, le=50)
+
+
+class VastLaunchRequest(BaseModel):
+    offer_id: int = Field(gt=0)
+    max_hourly_usd: float = Field(gt=0, le=100)
+    disk_gb: int = Field(default=40, ge=20, le=1000)
+    confirm: bool = False
+
+
+class VastInstanceAction(BaseModel):
+    instance_id: int = Field(gt=0)
+    confirm: bool = False
+
+
+def get_vast_client() -> vast_client.VastAIClient:
+    return vast_client.VastAIClient()
+
+
+@app.get("/api/cloud/vast/status")
+async def vast_status() -> dict:
+    return {"configured": get_vast_client().configured, "provider": "Vast.ai",
+            "api_key_source": "VAST_API_KEY environment variable",
+            "docs_url": "https://vast.ai/developers/api"}
+
+
+@app.post("/api/cloud/vast/offers")
+async def vast_offers(request: VastOfferSearch) -> dict:
+    client = get_vast_client()
+    if not client.configured:
+        raise HTTPException(status_code=503, detail="Set VAST_API_KEY in the backend environment first.")
+    try:
+        offers = await client.search_offers(request.gpu_name, request.min_vram_gb,
+                                            request.max_hourly_usd, request.limit)
+        return {"offers": offers, "currency": "USD",
+                "billing_note": "Live offer prices can change before launch."}
+    except vast_client.VastAIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/cloud/vast/instances")
+async def vast_instances() -> dict:
+    client = get_vast_client()
+    if not client.configured:
+        raise HTTPException(status_code=503, detail="Set VAST_API_KEY in the backend environment first.")
+    try:
+        return {"instances": await client.list_instances()}
+    except vast_client.VastAIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/cloud/vast/launch")
+async def vast_launch(request: VastLaunchRequest) -> dict:
+    if not request.confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required before renting a GPU.")
+    client = get_vast_client()
+    if not client.configured:
+        raise HTTPException(status_code=503, detail="Set VAST_API_KEY in the backend environment first.")
+    try:
+        offers = await client.search_offers(max_hourly_usd=request.max_hourly_usd, limit=50)
+        offer = next((item for item in offers if item.get("id") == request.offer_id), None)
+        if offer is None:
+            raise HTTPException(status_code=409, detail="This offer is no longer available under the selected hourly price limit. Search again.")
+        price = float(offer.get("dph_total") or 0)
+        if price <= 0 or price > request.max_hourly_usd:
+            raise HTTPException(status_code=409, detail="Offer price is missing or exceeds your confirmed hourly limit.")
+        result = await client.launch_instance(request.offer_id, request.disk_gb)
+        return {"result": result, "confirmed_max_hourly_usd": request.max_hourly_usd,
+                "offer_hourly_usd": price,
+                "warning": "Compute and disk/storage charges may apply. Destroy the instance when finished to end billing."}
+    except vast_client.VastAIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/cloud/vast/instance/stop")
+async def vast_stop(request: VastInstanceAction) -> dict:
+    if not request.confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required.")
+    try:
+        return await get_vast_client().set_instance_state(request.instance_id, "stopped")
+    except vast_client.VastAIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/cloud/vast/instance/start")
+async def vast_start(request: VastInstanceAction) -> dict:
+    if not request.confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required.")
+    try:
+        return await get_vast_client().set_instance_state(request.instance_id, "running")
+    except vast_client.VastAIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.delete("/api/cloud/vast/instance")
+async def vast_destroy(request: VastInstanceAction) -> dict:
+    if not request.confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required before destroying an instance.")
+    try:
+        return await get_vast_client().destroy_instance(request.instance_id)
+    except vast_client.VastAIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/chat/stream")
