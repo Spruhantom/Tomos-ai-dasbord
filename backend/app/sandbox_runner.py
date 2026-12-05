@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import ctypes
-import ctypes.util
 import errno
 import tempfile
 import platform
@@ -144,6 +143,16 @@ class SandboxRunner:
         except OSError as exc:
             raise SandboxUnavailable(f"Could not remove the per-run cgroup: {exc}") from exc
 
+    @staticmethod
+    def _seccomp_library_available() -> bool:
+        for name in ("libseccomp.so.2", "libseccomp.so"):
+            try:
+                ctypes.CDLL(name, use_errno=True)
+                return True
+            except OSError:
+                continue
+        return False
+
     def status(self) -> dict:
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         linux = platform.system() == "Linux"
@@ -152,7 +161,7 @@ class SandboxRunner:
         cgroup_ok = cgroup["available"] or (not cgroup["required"] and not cgroup["configured"])
         seccomp_enabled = os.getenv("TOMOS_SECCOMP_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
         seccomp_required = os.getenv("TOMOS_SECCOMP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
-        seccomp_library = bool(ctypes.util.find_library("seccomp"))
+        seccomp_library = self._seccomp_library_available()
         seccomp_ok = not seccomp_required or (seccomp_enabled and seccomp_library)
         ready = enabled and available and cgroup_ok and seccomp_ok
         reason = None if ready else (
