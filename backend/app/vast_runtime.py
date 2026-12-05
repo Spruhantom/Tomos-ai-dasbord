@@ -205,7 +205,8 @@ class VastRuntimeManager:
                         try:
                             self._connection = await asyncssh.connect(
                                 address[0], port=address[1], username="root", client_keys=[key],
-                                known_hosts=os.getenv("TOMOS_VAST_KNOWN_HOSTS", str(Path.home() / ".ssh" / "known_hosts")),\n                                login_timeout=12,
+                                known_hosts=os.getenv("TOMOS_VAST_KNOWN_HOSTS", str(Path.home() / ".ssh" / "known_hosts")),
+                                login_timeout=12,
                             )
                             self._listener = await self._connection.forward_local_port(
                                 "127.0.0.1", LOCAL_PORT, "127.0.0.1", REMOTE_PORT
