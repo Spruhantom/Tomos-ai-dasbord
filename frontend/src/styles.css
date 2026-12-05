@@ -198,3 +198,7 @@
 @media(max-width:1050px){.cockpit-grid{grid-template-columns:1fr}.cockpit-core-panel{min-height:490px}.cockpit-chat{min-height:470px}.cockpit-messages{max-height:460px}}
 @media(max-width:620px){.ai-cockpit{min-height:0}.cockpit-topline{align-items:flex-start;flex-direction:column}.cockpit-topline h1{font-size:25px}.cockpit-grid{min-height:0;grid-template-columns:minmax(0,1fr)}.cockpit-core-panel{min-height:455px;padding:12px}.cockpit-core{width:100%;height:235px}.cockpit-chat{min-height:470px}.cockpit-messages{max-height:400px;padding:12px}.cockpit-chat-head{padding:13px}.cockpit-chat-foot{font-size:7px}.cockpit-telemetry{gap:12px}.cockpit-controls{gap:7px}.cockpit-control{padding:9px 10px}}
 @media(prefers-reduced-motion:reduce){.voice-wave i{animation:none!important;transform:none!important}}
+
+
+/* Microphone bars are sized from the live Web Audio analyser level. */
+.voice-wave.wave-active i{animation:none;transform:none;transition:height .06s linear,opacity .06s linear}
