@@ -427,7 +427,8 @@ class SandboxRunner:
         except OSError as exc:
             return {"configured": True, "runtimes": [], "reason": str(exc)}
 
-    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None,\n                 source_read_only: bool = False, output_dir: Path | None = None) -> list[str]:
+    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None,
+                 source_read_only: bool = False, output_dir: Path | None = None) -> list[str]:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
         candidate = workspace.absolute()
