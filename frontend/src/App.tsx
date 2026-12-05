@@ -33,6 +33,47 @@ export default function App() {
   const [speakReplies, setSpeakReplies] = useState(() => localStorage.getItem('tomos-speak-replies') === 'true');
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const [micLevel, setMicLevel] = useState(0);
+  const audioStream = useRef<MediaStream | null>(null);
+  const audioContext = useRef<AudioContext | null>(null);
+  const audioFrame = useRef<number | null>(null);
+
+  const stopAudioMeter = () => {
+    if (audioFrame.current !== null) cancelAnimationFrame(audioFrame.current);
+    audioFrame.current = null;
+    audioStream.current?.getTracks().forEach(track => track.stop());
+    audioStream.current = null;
+    const context = audioContext.current;
+    audioContext.current = null;
+    if (context && context.state !== 'closed') void context.close().catch(() => undefined);
+    setMicLevel(0);
+  };
+
+  const startAudioMeter = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!recognition.current) { stream.getTracks().forEach(track => track.stop()); return; }
+      audioStream.current = stream;
+      const context = new AudioContext();
+      audioContext.current = context;
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      context.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      const measure = () => {
+        analyser.getByteTimeDomainData(samples);
+        let energy = 0;
+        for (const sample of samples) { const value = (sample - 128) / 128; energy += value * value; }
+        setMicLevel(Math.min(1, Math.sqrt(energy / samples.length) * 4));
+        audioFrame.current = requestAnimationFrame(measure);
+      };
+      measure();
+    } catch {
+      // SpeechRecognition can still work when a separate analyser stream is unavailable.
+      setMicLevel(0);
+    }
+  };
 
   useEffect(() => {
     fetch((import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000') + '/health')
@@ -44,9 +85,10 @@ export default function App() {
   useEffect(() => { localStorage.setItem('tomos-chat-history', JSON.stringify(messages.slice(-100))); }, [messages]);
   useEffect(() => { localStorage.setItem('tomos-speak-replies', String(speakReplies)); }, [speakReplies]);
   useEffect(() => { const sync = (event: Event) => setSelectedModel((event as CustomEvent<string>).detail || ''); window.addEventListener('tomos-model-selected', sync); return () => window.removeEventListener('tomos-model-selected', sync); }, []);
+  useEffect(() => () => { recognition.current?.stop(); stopAudioMeter(); }, []);
 
   const toggleVoice = () => {
-    if (listening) { recognition.current?.stop(); setListening(false); return; }
+    if (listening) { recognition.current?.stop(); recognition.current = null; stopAudioMeter(); setListening(false); return; }
     window.speechSynthesis?.cancel();
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Speech) { setMessages(m => [...m, { role: 'assistant', content: 'Speech recognition is not available in this browser. Try a Chromium-based browser or type your message instead.' }]); return; }
@@ -58,9 +100,9 @@ export default function App() {
       for (let i = event.resultIndex; i < event.results.length; i++) transcript += event.results[i][0].transcript;
       setInput(transcript);
     };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start(); setListening(true);
+    rec.onerror = () => { recognition.current = null; stopAudioMeter(); setListening(false); };
+    rec.onend = () => { recognition.current = null; stopAudioMeter(); setListening(false); };
+    rec.start(); setListening(true); void startAudioMeter();
   };
 
   const clearConversation = () => {
@@ -135,12 +177,12 @@ export default function App() {
                 <div className="core-scanline"/><div className="core-data data-top">TOMOS / CORE 01</div><div className="core-data data-bottom">{listening ? 'AUDIO INPUT ACTIVE' : sending ? 'GENERATING RESPONSE' : selectedModel ? 'NEURAL LINK READY' : 'AWAITING MODEL'}</div>
               </div>
               <div className="cockpit-state"><span className={listening ? 'state-listening' : sending ? 'state-thinking' : 'state-idle'}/><b>{listening ? 'Listening to you' : sending ? 'Processing your request' : selectedModel ? 'AI system online' : 'System standing by'}</b><small>{selectedModel ? selectedModel.replace('::', ' / ') : 'Connect a model to begin'}</small></div>
-              <div className={`voice-wave ${listening ? 'wave-active' : sending ? 'wave-thinking' : ''}`} aria-label="Voice activity visualiser">{fortyBars.map((_, i) => <i key={i} style={{'--bar': (i % 7) + 1} as React.CSSProperties}/>)}</div>
+              <div className={`voice-wave ${listening ? 'wave-active' : sending ? 'wave-thinking' : ''}`} role="img" aria-label={`Microphone input level ${Math.round(micLevel * 100)} percent`}>{fortyBars.map((_, i) => <i key={i} style={{'--bar': (i % 7) + 1, height: `${3 + micLevel * (12 + (i % 6) * 5)}px`, opacity: 0.3 + micLevel * 0.7} as React.CSSProperties}/>)}</div>
               <div className="cockpit-controls">
                 <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={toggleVoice}><Mic size={17}/>{listening ? 'Stop listening' : 'Speak to TomOS'}</button>
                 <button className={speakReplies ? 'cockpit-control active' : 'cockpit-control'} onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }}><Volume2 size={16}/>{speakReplies ? 'Voice replies on' : 'Voice replies off'}</button>
               </div>
-              <div className="cockpit-telemetry"><div><Radio size={14}/><span>INPUT</span><b>{listening ? 'ACTIVE' : 'STANDBY'}</b></div><div><Cpu size={14}/><span>ENGINE</span><b>{sending ? 'WORKING' : selectedModel ? 'READY' : 'IDLE'}</b></div><div><Activity size={14}/><span>SESSION</span><b>{messages.length} MESSAGES</b></div></div>
+              <div className="cockpit-telemetry"><div><Radio size={14}/><span>INPUT</span><b>{listening ? `${Math.round(micLevel * 100)}% LEVEL` : 'STANDBY'}</b></div><div><Cpu size={14}/><span>ENGINE</span><b>{sending ? 'WORKING' : selectedModel ? 'READY' : 'IDLE'}</b></div><div><Activity size={14}/><span>SESSION</span><b>{messages.length} MESSAGES</b></div></div>
             </div>
             <div className="cockpit-chat panel">
               <div className="cockpit-chat-head"><div><div className="panel-icon"><Bot size={18}/></div><div><h3>Conversation</h3><p>{selectedModel ? selectedModel.replace('::', ' / ') : 'No model selected'}</p></div></div><button className="cockpit-clear" onClick={clearConversation} title="Clear conversation" aria-label="Clear conversation"><Trash2 size={15}/></button></div>
