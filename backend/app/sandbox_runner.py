@@ -578,6 +578,34 @@ class SandboxRunner:
     def _audit_payload(record: dict) -> bytes:
         return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
+    @staticmethod
+    def _validate_no_symlink_components(path: Path) -> Path:
+        candidate = path.absolute()
+        current = Path(candidate.anchor)
+        for part in candidate.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                raise SandboxUnavailable("Sandbox paths containing symbolic links are not supported.")
+        return candidate
+
+    @staticmethod
+    def _prepare_source_snapshot(source: Path, snapshot: Path, max_bytes: int = 1024 * 1024 * 1024) -> None:
+        total = 0
+        for current, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
+            current_path = Path(current)
+            for name in list(dirnames) + filenames:
+                item = current_path / name
+                info = item.lstat()
+                if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                    raise SandboxUnavailable("Source snapshot rejects symbolic links and special files.")
+                if stat.S_ISREG(info.st_mode):
+                    if info.st_nlink > 1:
+                        raise SandboxUnavailable("Source snapshot rejects hard-linked files.")
+                    total += info.st_size
+                    if total > max_bytes:
+                        raise SandboxUnavailable("Source snapshot exceeds the 1 GiB safety limit.")
+        shutil.copytree(source, snapshot, symlinks=False, copy_function=shutil.copy2)
+
     def _acquire_audit_lock(self):
         lock_path = self.audit_path.with_name(self.audit_path.name + ".lock")
         lock_stream = lock_path.open("a+b")
