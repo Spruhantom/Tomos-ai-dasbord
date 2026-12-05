@@ -86,6 +86,24 @@ def test_synthesis_requires_runtime(monkeypatch, tmp_path):
         piper_tts.synthesise("Hello", "en_GB-alan-medium")
 
 
+def test_synthesis_timeout_cleans_temporary_audio(monkeypatch, tmp_path):
+    make_voice(tmp_path)
+    monkeypatch.setattr(piper_tts, "voice_root", lambda: tmp_path)
+    monkeypatch.setattr(piper_tts, "piper_executable", lambda: "/usr/bin/piper")
+    output = tmp_path / "timeout.wav"
+
+    class TemporaryFile:
+        name = str(output)
+        def close(self):
+            output.write_bytes(b"partial")
+
+    monkeypatch.setattr(piper_tts.tempfile, "NamedTemporaryFile", lambda **kwargs: TemporaryFile())
+    monkeypatch.setattr(piper_tts.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(piper_tts.subprocess.TimeoutExpired("piper", 120)))
+    with pytest.raises(piper_tts.PiperError):
+        piper_tts.synthesise("Hello", "en_GB-alan-medium")
+    assert not output.exists()
+
+
 def test_synthesis_rejects_invalid_speed(monkeypatch, tmp_path):
     make_voice(tmp_path)
     monkeypatch.setattr(piper_tts, "voice_root", lambda: tmp_path)
