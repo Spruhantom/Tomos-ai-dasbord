@@ -135,12 +135,16 @@ def test_cgroup_v2_sets_per_execution_limits(tmp_path, monkeypatch):
     monkeypatch.setenv("TOMOS_CGROUP_REQUIRED", "1")
     runner = SandboxRunner(tmp_path / "data")
     (tmp_path / "cgroup.controllers").write_text("cpu memory pids", encoding="ascii")
-    job = tmp_path / "job"
-    job.mkdir()
-    for name in ("cgroup.procs", "cgroup.kill", "memory.max", "pids.max", "cpu.max",
-                 "memory.swap.max", "memory.oom.group"):
-        (job / name).write_text("", encoding="ascii")
+    original_mkdir = Path.mkdir
 
+    def fake_cgroup_mkdir(path, *args, **kwargs):
+        original_mkdir(path, *args, **kwargs)
+        if path.parent == tmp_path and path.name.startswith("tomos-"):
+            for name in ("cgroup.procs", "cgroup.kill", "memory.max", "pids.max", "cpu.max",
+                         "memory.swap.max", "memory.oom.group"):
+                (path / name).write_text("", encoding="ascii")
+
+    monkeypatch.setattr(Path, "mkdir", fake_cgroup_mkdir)
     runner._cgroup_root = tmp_path
     created = runner._create_job_cgroup()
     assert created is not None
