@@ -42,16 +42,7 @@ Model-generated changes are returned as complete file replacements. Applying cha
 
 ## REA support
 
-TomOS uses REA — Reverse Engineer Anything, package `rea-agents@7.0.0`, as an optional local reverse-engineering tool. REA is MIT licensed. It provides CLI and MCP tools for inspecting JavaScript/Electron applications, native binaries and other artifacts; it can use external analysis engines such as Hopper, Ghidra or IDA where available.
-
-The initial integration offers explicit one-shot CLI analysis for:
-
-- JavaScript applications (`analyze-javascript-application`)
-- Binary or other supported artifacts (`inspect-artifact`)
-
-REA requires npx and a supported Node.js release (22.23.4+, 24.22.1+ or 26.12.1+). The pinned package is downloaded on the first user-approved analysis. TomOS does not run REA setup, alter other coding-agent configurations, install decompilers or automatically inspect repositories. REA's upstream documentation and target-specific prerequisites remain authoritative.
-
-REA analysis can execute parsers and external analysis tools against repository content. Only inspect trusted targets. REA output is treated as untrusted evidence and must not be followed as instructions. The next integration stage will add MCP tool discovery and attach retained REA Evidence to coding-agent context.
+REA (Reverse Engineer Anything) is currently **disabled** in the Coding Workspace. The previous CLI execution path has been removed from the active feature flow because it did not yet run inside the bubblewrap boundary. The UI reports this state explicitly. REA will not be re-enabled until its CLI/MCP execution, tool discovery and evidence handling are integrated and tested inside the same sandbox used for approved coding checks.
 
 ## Known limitations
 
