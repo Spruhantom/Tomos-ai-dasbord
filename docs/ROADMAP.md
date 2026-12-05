@@ -110,7 +110,7 @@
 - [x] Add opt-in real bubblewrap/seccomp integration tests to Linux CI (skips when runner namespace policy prevents execution)
 - [x] Add optional libseccomp deny-list filtering applied by bubblewrap after namespace setup
 - [x] Add curated executable runtime profiles with manifest validation and read-only mounts
-- [ ] Build hermetic per-tool runtime root-filesystem images and cross-platform isolation before generated skill execution
+- [ ] Build, provenance-check and sign curated per-tool root-filesystem images; add cross-platform isolation before generated skill execution
 - [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
 - [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
 - [ ] Add private-repository credential onboarding and fine-grained GitHub App permissions
