@@ -137,7 +137,7 @@ export default function App() {
                 <div className="core-scanline"/><div className="core-data data-top">TOMOS / CORE 01</div><div className="core-data data-bottom">{listening ? 'AUDIO INPUT ACTIVE' : sending ? 'GENERATING RESPONSE' : selectedModel ? 'NEURAL LINK READY' : 'AWAITING MODEL'}</div>
               </div>
               <div className="cockpit-state"><span className={listening ? 'state-listening' : sending ? 'state-thinking' : 'state-idle'}/><b>{listening ? 'Listening to you' : sending ? 'Processing your request' : selectedModel ? 'AI system online' : 'System standing by'}</b><small>{selectedModel ? selectedModel.replace('::', ' / ') : 'Connect a model to begin'}</small></div>
-              <div className={`voice-wave ${listening ? 'wave-active' : sending ? 'wave-thinking' : ''}`} aria-label="Voice activity visualiser">{Array.from({length: fortyBars}, (_, i) => <i key={i} style={{'--bar': (i % 7) + 1} as React.CSSProperties}/>)}</div>
+              <div className={`voice-wave ${listening ? 'wave-active' : sending ? 'wave-thinking' : ''}`} aria-label="Voice activity visualiser">{fortyBars.map((_, i) => <i key={i} style={{'--bar': (i % 7) + 1} as React.CSSProperties}/>)}</div>
               <div className="cockpit-controls">
                 <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={toggleVoice}><Mic size={17}/>{listening ? 'Stop listening' : 'Speak to TomOS'}</button>
                 <button className={speakReplies ? 'cockpit-control active' : 'cockpit-control'} onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }}><Volume2 size={16}/>{speakReplies ? 'Voice replies on' : 'Voice replies off'}</button>
