@@ -36,7 +36,7 @@ jobs:
           sudo apt-get install -y podman
       - name: Build digest-pinned runtime rootfs images
         env:
-          TOMOS_RUNTIME_BUILDER_ID: ${{ github.workflow_ref }}
+          TOMOS_RUNTIME_BUILDER_ID: https://github.com/${{ github.repository }}/.github/workflows/runtime-images.yml@${{ github.ref }}
           TOMOS_RUNTIME_IMAGE_PYTHON: ${{ inputs.python_image }}
           TOMOS_RUNTIME_IMAGE_NODE: ${{ inputs.node_image }}
           TOMOS_RUNTIME_IMAGE_RUST: ${{ inputs.rust_image }}
