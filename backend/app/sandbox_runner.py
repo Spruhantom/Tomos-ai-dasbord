@@ -286,6 +286,18 @@ class SandboxRunner:
             manifest = json.loads((root / "runtime.json").read_text(encoding="utf-8"))
             if not isinstance(manifest, dict) or manifest.get("name") != name:
                 raise ValueError("Runtime manifest does not match its directory.")
+            rootfs_value = manifest.get("rootfs")
+            image_root = None
+            if rootfs_value is not None:
+                rootfs_rel = Path(rootfs_value)
+                if not isinstance(rootfs_value, str) or rootfs_rel.is_absolute() or ".." in rootfs_rel.parts:
+                    raise ValueError("Runtime rootfs path is invalid.")
+                image_root = root / rootfs_rel
+                if image_root.is_symlink() or not image_root.is_dir():
+                    raise ValueError("Runtime rootfs directory is unavailable or symlinked.")
+                for mountpoint in ("proc", "dev", "tmp"):
+                    if not (image_root / mountpoint).is_dir():
+                        raise ValueError("Runtime rootfs is missing /" + mountpoint)
             executables = manifest.get("executables")
             if not isinstance(executables, dict) or not executables:
                 raise ValueError("Runtime manifest has no executable mappings.")
@@ -293,12 +305,18 @@ class SandboxRunner:
                 path = Path(relative)
                 if not isinstance(command, str) or not isinstance(relative, str) or path.is_absolute() or ".." in path.parts:
                     raise ValueError("Invalid executable mapping.")
-                target = root / path
-                current = root
-                for part in path.parts:
-                    current = current / part
-                    if current.is_symlink():
-                        raise ValueError("Runtime executable symlink is not allowed.")
+                base = image_root or root
+                target = base / path
+                if image_root:
+                    resolved = target.resolve(strict=True)
+                    if resolved != image_root and image_root not in resolved.parents:
+                        raise ValueError("Runtime executable resolves outside its rootfs.")
+                else:
+                    current = root
+                    for part in path.parts:
+                        current = current / part
+                        if current.is_symlink():
+                            raise ValueError("Runtime executable symlink is not allowed.")
                 if not target.is_file() or not os.access(target, os.X_OK):
                     raise ValueError("Runtime executable is missing or not executable: " + relative)
             return root, manifest
@@ -337,17 +355,24 @@ class SandboxRunner:
             raise SandboxUnavailable("Workspace directory is unavailable.")
         workspace = candidate
         profile = self._runtime_profile(runtime)
-        command = [self._bwrap, "--die-with-parent", "--unshare-all",
-                   "--clearenv", "--ro-bind", "/usr", "/usr"]
-        if profile:
+        rootfs_path = None
+        if profile and profile[1].get("rootfs"):
             runtime_path, manifest = profile
-            command.extend(["--ro-bind", str(runtime_path), "/opt/tomos-runtime"])
-        for source in ("/bin", "/sbin", "/lib", "/lib64"):
-            if Path(source).exists():
-                command.extend(["--ro-bind", source, source])
-        certs = Path("/etc/ssl/certs")
-        if certs.exists():
-            command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
+            rootfs_path = runtime_path / manifest["rootfs"]
+            command = [self._bwrap, "--die-with-parent", "--unshare-all",
+                       "--clearenv", "--ro-bind", str(rootfs_path), "/"]
+        else:
+            command = [self._bwrap, "--die-with-parent", "--unshare-all",
+                       "--clearenv", "--ro-bind", "/usr", "/usr"]
+            if profile:
+                runtime_path, manifest = profile
+                command.extend(["--ro-bind", str(runtime_path), "/opt/tomos-runtime"])
+            for source in ("/bin", "/sbin", "/lib", "/lib64"):
+                if Path(source).exists():
+                    command.extend(["--ro-bind", source, source])
+            certs = Path("/etc/ssl/certs")
+            if certs.exists():
+                command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
         command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
                         "--dir", "/workspace", "--bind", str(workspace), "/workspace",
                         "--chdir", "/workspace", "--setenv", "HOME", "/tmp",
@@ -360,7 +385,7 @@ class SandboxRunner:
             relative = manifest["executables"].get(argv[0])
             if not relative:
                 raise SandboxUnavailable("Curated runtime does not provide executable: " + argv[0])
-            actual_argv[0] = "/opt/tomos-runtime/" + relative
+            actual_argv[0] = ("/" + relative if rootfs_path else "/opt/tomos-runtime/" + relative)
         command.extend(actual_argv)
         return command
 
