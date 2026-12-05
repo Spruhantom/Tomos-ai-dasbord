@@ -11,6 +11,9 @@ import os
 import ctypes
 import errno
 import hashlib
+import hmac
+import base64
+import binascii
 import base64
 import binascii
 import stat
@@ -484,14 +487,77 @@ class SandboxRunner:
             resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
+    @staticmethod
+    def _audit_key() -> bytes | None:
+        encoded = os.getenv("TOMOS_AUDIT_HMAC_KEY", "").strip()
+        if not encoded:
+            if os.getenv("TOMOS_AUDIT_SIGNING_REQUIRED", "0") == "1":
+                raise SandboxUnavailable("Signed sandbox audit logging is required but no HMAC key is configured.")
+            return None
+        try:
+            key = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise SandboxUnavailable("Sandbox audit HMAC key must be valid base64.") from exc
+        if len(key) < 32:
+            raise SandboxUnavailable("Sandbox audit HMAC key must contain at least 32 bytes.")
+        return key
+
+    @staticmethod
+    def _audit_payload(record: dict) -> bytes:
+        return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
     def _audit(self, record: dict) -> None:
         try:
-            with self.audit_path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(record, sort_keys=True) + "\n")
-            self.audit_path.chmod(0o600)
-        except OSError:
-            # Audit failure is a security failure: do not claim an audited run.
-            raise SandboxUnavailable("Could not write the sandbox audit log.")
+            import fcntl
+            key = self._audit_key()
+            with self.audit_path.open("a+", encoding="utf-8") as stream:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+                stream.seek(0)
+                previous_mac = ""
+                for line_number, line in enumerate(stream, start=1):
+                    try:
+                        existing = json.loads(line)
+                        integrity = existing.pop("integrity", None)
+                        if key is None:
+                            if integrity is not None:
+                                raise ValueError("Signed audit log requires its HMAC key.")
+                            continue
+                        if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
+                            raise ValueError("Unsigned or malformed record in signed audit log.")
+                        if integrity.get("prev") != previous_mac:
+                            raise ValueError("Sandbox audit hash chain is broken.")
+                        supplied_mac = integrity.get("mac")
+                        expected_mac = hmac.new(
+                            key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
+                            hashlib.sha256
+                        ).hexdigest()
+                        if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
+                            raise ValueError("Sandbox audit record authentication failed.")
+                        previous_mac = supplied_mac
+                    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                        raise SandboxUnavailable(
+                            "Sandbox audit integrity verification failed at line " + str(line_number) + "."
+                        ) from exc
+                if key is not None:
+                    signed_record = dict(record)
+                    mac = hmac.new(
+                        key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(signed_record),
+                        hashlib.sha256
+                    ).hexdigest()
+                    signed_record["integrity"] = {"alg": "HMAC-SHA256", "prev": previous_mac, "mac": mac}
+                    output = signed_record
+                else:
+                    output = record
+                stream.seek(0, os.SEEK_END)
+                stream.write(json.dumps(output, sort_keys=True) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+                self.audit_path.chmod(0o600)
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        except SandboxUnavailable:
+            raise
+        except (OSError, ImportError) as exc:
+            raise SandboxUnavailable("Could not write or verify the sandbox audit log.") from exc
 
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
             runtime: str | None = None, cancel_event=None, progress_callback=None) -> subprocess.CompletedProcess:

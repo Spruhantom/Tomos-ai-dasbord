@@ -212,3 +212,50 @@ def test_required_seccomp_blocks_readiness_when_library_is_missing(tmp_path, mon
     assert status["ready"] is False
     assert status["seccomp"]["required"] is True
     assert "Seccomp is required" in status["reason"]
+
+
+def test_hmac_audit_records_form_a_verified_chain(tmp_path, monkeypatch):
+    import base64
+    import json
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"k" * 32).decode())
+    runner = SandboxRunner(tmp_path)
+    runner._audit({"event": "start", "job": "one"})
+    runner._audit({"event": "finish", "job": "one"})
+    records = [json.loads(line) for line in runner.audit_path.read_text().splitlines()]
+    assert len(records) == 2
+    assert records[0]["integrity"]["alg"] == "HMAC-SHA256"
+    assert records[1]["integrity"]["prev"] == records[0]["integrity"]["mac"]
+
+
+def test_hmac_audit_refuses_tampered_history(tmp_path, monkeypatch):
+    import base64
+    import json
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"k" * 32).decode())
+    runner = SandboxRunner(tmp_path)
+    runner._audit({"event": "start", "job": "one"})
+    record = json.loads(runner.audit_path.read_text())
+    record["job"] = "attacker-modified"
+    runner.audit_path.write_text(json.dumps(record) + "\n")
+    with pytest.raises(SandboxUnavailable, match="integrity verification"):
+        runner._audit({"event": "finish", "job": "one"})
+
+
+def test_required_hmac_audit_fails_closed_without_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("TOMOS_AUDIT_HMAC_KEY", raising=False)
+    monkeypatch.setenv("TOMOS_AUDIT_SIGNING_REQUIRED", "1")
+    runner = SandboxRunner(tmp_path)
+    with pytest.raises(SandboxUnavailable, match="HMAC key"):
+        runner._audit({"event": "start"})
+
+
+def test_hmac_audit_rejects_legacy_unsigned_records(tmp_path, monkeypatch):
+    import base64
+    import json
+
+    runner = SandboxRunner(tmp_path)
+    runner.audit_path.write_text(json.dumps({"event": "legacy"}) + "\\n")
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"k" * 32).decode())
+    with pytest.raises(SandboxUnavailable, match="integrity verification"):
+        runner._audit({"event": "new"})
