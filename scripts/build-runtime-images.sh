@@ -51,8 +51,7 @@ builder_statement = {
             ]
         },
         "runDetails": {"builder": {"id": builder},
-                       "metadata": {"invocationId": os.environ.get("GITHUB_RUN_ID", "local"),
-                                    "startedOn": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(epoch)))}}
+                       "metadata": {"startedOn": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(epoch)))}}
     }
 }
 provenance = json.dumps(builder_statement, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
