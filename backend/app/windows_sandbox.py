@@ -77,8 +77,12 @@ class WindowsSandboxRunner:
             raise WindowsSandboxUnavailable("Invalid Windows sandbox command or timeout.")
         if not read_only_source or output_dir is None:
             raise WindowsSandboxUnavailable("Windows sandbox requires a read-only source snapshot and separate output directory.")
-        source = workspace.absolute()
-        output = output_dir.absolute()
+        from app.sandbox_runner import SandboxRunner
+        try:
+            source = SandboxRunner._validate_no_symlink_components(workspace)
+            output = SandboxRunner._validate_no_symlink_components(output_dir)
+        except Exception as exc:
+            raise WindowsSandboxUnavailable(str(exc)) from exc
         if not source.is_dir() or output == source or source in output.parents or output in source.parents:
             raise WindowsSandboxUnavailable("Source and output paths must be separate existing directories.")
         output.mkdir(parents=True, exist_ok=True)
@@ -93,8 +97,8 @@ class WindowsSandboxRunner:
         stdout_file.close()
         stderr_file.close()
         handles = []
+        token_handles = []
         try:
-            from app.sandbox_runner import SandboxRunner
             SandboxRunner._prepare_source_snapshot(source, snapshot)
             self._protect_tree(snapshot, writable=False)
             self._protect_tree(output, writable=True)
@@ -102,10 +106,12 @@ class WindowsSandboxRunner:
             current_token = win32security.OpenProcessToken(
                 win32api.GetCurrentProcess(), win32con.TOKEN_DUPLICATE | win32con.TOKEN_QUERY | win32con.TOKEN_ASSIGN_PRIMARY
             )
+            token_handles.append(current_token)
             users_sid = win32security.CreateWellKnownSid(win32security.WinBuiltinUsersSid, None)
             restricted_token = win32security.CreateRestrictedToken(
                 current_token, win32security.DISABLE_MAX_PRIVILEGE, [], [], [users_sid]
             )
+            token_handles.append(restricted_token)
             job = win32job.CreateJobObject(None, None)
             limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
             basic = limits["BasicLimitInformation"]
@@ -125,11 +131,16 @@ class WindowsSandboxRunner:
             stderr_handle = win32file.CreateFile(str(stderr_path), win32con.GENERIC_WRITE,
                 win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE, None, win32con.CREATE_ALWAYS,
                 win32con.FILE_ATTRIBUTE_NORMAL, None)
-            handles.extend([stdout_handle, stderr_handle])
+            stdin_handle = win32file.CreateFile("NUL", win32con.GENERIC_READ,
+                win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE, None, win32con.OPEN_EXISTING,
+                win32con.FILE_ATTRIBUTE_NORMAL, None)
+            handles.extend([stdout_handle, stderr_handle, stdin_handle])
+            for handle in handles:
+                win32api.SetHandleInformation(handle, win32con.HANDLE_FLAG_INHERIT, win32con.HANDLE_FLAG_INHERIT)
             startup = win32process.STARTUPINFO()
             startup.dwFlags |= win32con.STARTF_USESTDHANDLES
             startup.hStdOutput, startup.hStdError = stdout_handle, stderr_handle
-            startup.hStdInput = win32api.GetStdHandle(win32con.STD_INPUT_HANDLE)
+            startup.hStdInput = stdin_handle
             environment = {"SystemRoot": os.environ.get("SystemRoot", r"C:\\Windows"),
                            "WINDIR": os.environ.get("WINDIR", r"C:\\Windows"),
                            "PATH": os.path.join(os.environ.get("SystemRoot", r"C:\\Windows"), "System32"),
@@ -166,6 +177,11 @@ class WindowsSandboxRunner:
                     pass
             if job is not None:
                 job.Close()
+            for handle in token_handles:
+                try:
+                    handle.Close()
+                except Exception:
+                    pass
             if process_info is not None:
                 for handle in process_info[:2]:
                     try:
