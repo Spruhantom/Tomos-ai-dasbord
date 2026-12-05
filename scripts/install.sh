@@ -27,12 +27,12 @@ command -v curl >/dev/null 2>&1 || fail "curl is required."
 [[ -r /etc/os-release ]] || fail "Cannot identify Linux distribution."
 . /etc/os-release
 
-if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! python3 -m venv --help >/dev/null 2>&1 || ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1 || [[ "$(node --version 2>/dev/null | sed 's/^v//' | cut -d. -f1)" -lt 18 ]]; then
   command -v sudo >/dev/null 2>&1 || fail "Install git, Python 3.11+, venv, Node.js and npm first (sudo required for system packages)."
   case "$ID" in
     ubuntu|debian|linuxmint|pop|neon|elementary)
       sudo apt-get update
-      sudo apt-get install -y git python3 python3-venv python3-dev build-essential curl ca-certificates nodejs npm
+      sudo apt-get install -y git python3 python3-venv python3-dev build-essential curl ca-certificates nodejs npm espeak-ng
       ;;
     fedora|rhel|centos|rocky|almalinux)
       sudo dnf install -y git python3 python3-devel gcc gcc-c++ make curl ca-certificates nodejs npm
