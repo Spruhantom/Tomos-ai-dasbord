@@ -1,13 +1,16 @@
 """Persistent registry for safe, instruction-only agent skills."""
 from __future__ import annotations
+
 import os
 import sqlite3
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+
 class SkillValidationError(ValueError):
     """Invalid skill draft or registry operation."""
+
 
 class SkillRegistry:
     def __init__(self, database_path: str | None = None) -> None:
@@ -32,26 +35,38 @@ class SkillRegistry:
             )""")
 
     @staticmethod
-    def _validate(name: str, description: str, instructions: str) -> None:
-        if not isinstance(name, str) or not name.strip() or len(name) > 80:
-            raise SkillValidationError("Skill name must be 1-80 characters.")
-        if not isinstance(description, str) or not description.strip() or len(description) > 300:
-            raise SkillValidationError("Skill description must be 1-300 characters.")
-        if not isinstance(instructions, str) or not instructions.strip() or len(instructions) > 6000:
-            raise SkillValidationError("Skill instructions must be 1-6000 characters.")
+    def _validate_text(value: str, label: str, maximum: int, *, multiline: bool = False) -> str:
+        if not isinstance(value, str):
+            raise SkillValidationError(f"{label} must be text.")
+        cleaned = value.strip()
+        if not cleaned or len(cleaned) > maximum:
+            raise SkillValidationError(f"{label} must be 1-{maximum} characters.")
+        allowed_controls = {"\n", "\t"} if multiline else set()
+        if any(ord(char) < 32 and char not in allowed_controls for char in cleaned):
+            raise SkillValidationError(f"{label} contains unsupported control characters.")
+        return cleaned
+
+    @classmethod
+    def _validate(cls, name: str, description: str, instructions: str) -> tuple[str, str, str]:
+        return (
+            cls._validate_text(name, "Skill name", 80),
+            cls._validate_text(description, "Skill description", 300),
+            cls._validate_text(instructions, "Skill instructions", 6000, multiline=True),
+        )
 
     @staticmethod
     def _record(row: sqlite3.Row) -> dict[str, Any]:
         return dict(row)
 
     def create_draft(self, *, name: str, description: str, instructions: str, source_task: str) -> dict:
-        self._validate(name, description, instructions)
-        if not source_task.strip() or len(source_task) > 12000:
-            raise SkillValidationError("Source task must be 1-12000 characters.")
+        clean_name, clean_description, clean_instructions = self._validate(name, description, instructions)
+        clean_source_task = self._validate_text(source_task, "Source task", 12000, multiline=True)
         skill_id = str(uuid4())
         with self._connect() as db:
-            db.execute("INSERT INTO skills (id,name,description,instructions,source_task,status) VALUES (?,?,?,?,?,'pending')",
-                       (skill_id, name.strip(), description.strip(), instructions.strip(), source_task.strip()))
+            db.execute(
+                "INSERT INTO skills (id,name,description,instructions,source_task,status) VALUES (?,?,?,?,?,'pending')",
+                (skill_id, clean_name, clean_description, clean_instructions, clean_source_task),
+            )
             row = db.execute("SELECT * FROM skills WHERE id=?", (skill_id,)).fetchone()
         return self._record(row)
 
@@ -70,14 +85,18 @@ class SkillRegistry:
             return "(No additional skills assigned.)"
         with self._connect() as db:
             placeholders = ",".join("?" for _ in skill_ids)
-            rows = db.execute(f"SELECT name,instructions FROM skills WHERE status='active' AND id IN ({placeholders})",
-                              tuple(skill_ids)).fetchall()
+            rows = db.execute(
+                f"SELECT name,instructions FROM skills WHERE status='active' AND id IN ({placeholders})",
+                tuple(skill_ids),
+            ).fetchall()
         return "\n\n".join(f"### {row['name']}\n{row['instructions']}" for row in rows) or "(No approved skills assigned.)"
 
     def approve(self, skill_id: str) -> dict:
         with self._connect() as db:
-            cursor = db.execute("UPDATE skills SET status='active', approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'",
-                                (skill_id,))
+            cursor = db.execute(
+                "UPDATE skills SET status='active', approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'",
+                (skill_id,),
+            )
             if cursor.rowcount == 0:
                 row = db.execute("SELECT * FROM skills WHERE id=?", (skill_id,)).fetchone()
                 if row is None:
