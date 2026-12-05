@@ -165,9 +165,6 @@ class SandboxRunner:
             (self._probe_reason or "Bubblewrap namespace support is unavailable.")
             if linux else "The initial sandbox runner supports Linux only; execution is disabled."
         )
-        seccomp_enabled = os.getenv("TOMOS_SECCOMP_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
-        seccomp_required = os.getenv("TOMOS_SECCOMP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
-        seccomp_library = any(ctypes.util.find_library(name) for name in ("seccomp",))
         runtime_catalog = self.runtime_catalog()
         return {
             "enabled": enabled,
