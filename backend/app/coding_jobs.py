@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from app.source_snapshot import create_source_snapshot
+from app.source_snapshot import create_source_snapshot, remove_source_snapshot
 from pathlib import Path
 
 
@@ -113,6 +113,7 @@ class CodingJobManager:
     def _execute(self, job_id, command, snapshot: Path, output_dir: Path, runtime, cancel_event):
         if cancel_event.is_set():
             self._update(job_id, status="cancelled", progress="Cancelled before sandbox launch.", finished_at=time.time())
+            remove_source_snapshot(snapshot)
             with self._lock:
                 self._cancel.pop(job_id, None)
                 self._threads.pop(job_id, None)
@@ -133,6 +134,7 @@ class CodingJobManager:
                          progress="Execution cancelled." if cancelled else "Sandbox check failed.",
                          error=str(exc)[:3000], finished_at=time.time())
         finally:
+            remove_source_snapshot(snapshot)
             with self._lock:
                 self._cancel.pop(job_id, None)
                 self._threads.pop(job_id, None)
