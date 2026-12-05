@@ -70,3 +70,18 @@ jobs:
             exit 1
           }
           Write-Host "Windows installer syntax is valid."
+
+
+  windows-sandbox:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e "./backend[dev,windows-sandbox]"
+      - name: Validate Windows sandbox module and tests
+        shell: pwsh
+        run: |
+          python -m compileall -q backend/app
+          python -m pytest -q backend/tests/test_windows_sandbox.py
