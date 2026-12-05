@@ -259,3 +259,38 @@ def test_hmac_audit_rejects_legacy_unsigned_records(tmp_path, monkeypatch):
     monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"k" * 32).decode())
     with pytest.raises(SandboxUnavailable, match="integrity verification"):
         runner._audit({"event": "new"})
+
+
+def test_rootfs_digest_allows_internal_relative_symlinks_and_rejects_escape(tmp_path):
+    root = tmp_path / "rootfs"
+    (root / "usr/bin").mkdir(parents=True)
+    target = root / "usr/bin/python3.12"
+    target.write_text("runtime", encoding="utf-8")
+    (root / "usr/bin/python3").symlink_to("python3.12")
+    digest = SandboxRunner._rootfs_sha256(root)
+    assert len(digest) == 64
+    (root / "usr/bin/escape").symlink_to("../../../../etc/passwd")
+    with pytest.raises(ValueError, match="escapes"):
+        SandboxRunner._rootfs_sha256(root)
+
+
+def test_source_snapshot_is_independent_and_rejects_symlinks(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "app.py").write_text("print('original')", encoding="utf-8")
+    snapshot = tmp_path / "snapshot"
+    SandboxRunner._prepare_source_snapshot(source, snapshot)
+    (source / "app.py").write_text("print('changed')", encoding="utf-8")
+    assert (snapshot / "app.py").read_text(encoding="utf-8") == "print('original')"
+    (source / "linked").symlink_to(snapshot / "app.py")
+    with pytest.raises(SandboxUnavailable, match="symbolic links"):
+        SandboxRunner._prepare_source_snapshot(source, tmp_path / "bad-snapshot")
+
+
+def test_source_snapshot_rejects_output_nested_in_source(tmp_path, monkeypatch):
+    runner = SandboxRunner(tmp_path)
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    output = workspace / "output"
+    with pytest.raises(SandboxUnavailable, match="separate"):
+        runner.run(["pytest"], workspace, read_only_source=True, output_dir=output)
