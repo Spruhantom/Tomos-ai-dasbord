@@ -14,6 +14,10 @@ def create_source_snapshot(source: Path, snapshot: Path, output: Path):
     output.mkdir(parents=True, mode=0o700)
     snapshot.mkdir(mode=0o700)
     try:
+        total_bytes = 0
+        total_files = 0
+        max_bytes = int(os.getenv("TOMOS_SOURCE_SNAPSHOT_MAX_BYTES", str(1024 * 1024 * 1024)))
+        max_files = 250000
         for current, dirs, files in os.walk(source, topdown=True, followlinks=False):
             current_path = Path(current)
             target_dir = snapshot / current_path.relative_to(source)
@@ -33,6 +37,10 @@ def create_source_snapshot(source: Path, snapshot: Path, output: Path):
                 info = entry.lstat()
                 if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
                     raise ValueError("Source snapshot refuses links and special files.")
+                total_bytes += info.st_size
+                total_files += 1
+                if total_bytes > max_bytes or total_files > max_files:
+                    raise ValueError("Source snapshot exceeds configured size or file-count limits.")
                 target = target_dir / name
                 with entry.open("rb") as src, target.open("xb") as dst:
                     shutil.copyfileobj(src, dst, length=1024 * 1024)
