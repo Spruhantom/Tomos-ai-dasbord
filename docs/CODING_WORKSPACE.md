@@ -18,7 +18,7 @@ This feature is part of the core TomOS product, not a paid add-on or optional ex
 - Ask the selected model to review the current Git diff.
 - Use specialist-agent handoffs for research, architecture and QA/security review.
 - Display the sandbox readiness and execution boundary in the Coding Workspace.
-- Run approved checks as background jobs with live progress, cancellation and persistent recent-task history.
+- Run approved checks as background jobs with live progress, cancellation and persistent recent-task history. Admission is limited to one active check per workspace and two active checks across the backend.
 - Stream job-state changes through the coding-job events API; interrupted tasks are retained in history after a backend restart.
 
 ## Configuration
