@@ -425,7 +425,10 @@ class SandboxRunner:
                     and subject["digest"].get("sha256") == expected_digest for subject in subjects
                 ):
                     raise ValueError("SLSA provenance does not identify this rootfs digest.")
-                builder_id = statement.get("predicate", {}).get("runDetails", {}).get("builder", {}).get("id")
+                predicate = statement.get("predicate")
+                run_details = predicate.get("runDetails") if isinstance(predicate, dict) else None
+                builder = run_details.get("builder") if isinstance(run_details, dict) else None
+                builder_id = builder.get("id") if isinstance(builder, dict) else None
                 trusted_builders = {item.strip() for item in os.getenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "").split(",") if item.strip()}
                 if not isinstance(builder_id, str) or not trusted_builders or builder_id not in trusted_builders:
                     raise ValueError("Runtime provenance builder is not trusted.")
@@ -558,6 +561,11 @@ class SandboxRunner:
     def _audit(self, record: dict) -> None:
         try:
             import fcntl
+            max_bytes = int(os.getenv("TOMOS_AUDIT_MAX_BYTES", str(50 * 1024 * 1024)))
+            if max_bytes < 1024:
+                raise SandboxUnavailable("TOMOS_AUDIT_MAX_BYTES must be at least 1024.")
+            if self.audit_path.exists() and self.audit_path.stat().st_size >= max_bytes:
+                self.rotate_audit_log(force=False)
             key = self._audit_key()
             with self.audit_path.open("a+", encoding="utf-8") as stream:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
@@ -626,7 +634,7 @@ class SandboxRunner:
                         raise SandboxUnavailable("Source snapshot exceeds the 1 GiB safety limit.")
         shutil.copytree(source, snapshot, symlinks=False, copy_function=shutil.copy2)
 
-    def rotate_audit_log(self) -> dict:
+    def rotate_audit_log(self, force: bool = True) -> dict:
         """Verify and rotate the current signed segment, anchoring it remotely when configured."""
         key = self._audit_key()
         if key is None:
@@ -649,6 +657,10 @@ class SandboxRunner:
                     previous_mac = integrity["mac"]
                 if not raw:
                     raise SandboxUnavailable("Audit rotation refused: current segment is empty.")
+                max_bytes = int(os.getenv("TOMOS_AUDIT_MAX_BYTES", str(50 * 1024 * 1024)))
+                if not force and len(raw) < max_bytes:
+                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                    return {"rotated": False, "reason": "segment is below the configured size threshold"}
                 segment_digest = hashlib.sha256(raw).hexdigest()
                 anchor_url = os.getenv("TOMOS_AUDIT_ANCHOR_URL", "").strip()
                 anchor_required = os.getenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "0") == "1"
