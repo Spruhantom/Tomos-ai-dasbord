@@ -184,6 +184,12 @@ class VastInferenceDeployRequest(BaseModel):
 
 @app.get("/api/cloud/vast/runtime")
 async def vast_runtime_status() -> dict:
+    current = runtime_manager.public_status()
+    if current.get("configured") and current.get("status") in {"ready", "failed", "connecting"} and not current.get("connected"):
+        try:
+            await runtime_manager.ensure_connected(get_vast_client())
+        except RuntimeErrorSafe:
+            pass
     return runtime_manager.public_status()
 
 
