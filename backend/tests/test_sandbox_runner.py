@@ -106,3 +106,25 @@ def test_nested_workspace_symlink_is_rejected(tmp_path):
     parent.symlink_to(target, target_is_directory=True)
     with pytest.raises(SandboxUnavailable, match="symbolic links"):
         runner._command(["pytest", "-q"], parent / "child")
+
+
+def test_audit_log_is_checked_before_untrusted_process_starts(tmp_path, monkeypatch):
+    import subprocess
+
+    monkeypatch.setenv("TOMOS_SANDBOX_ENABLED", "1")
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    monkeypatch.setattr(runner, "_probe_runtime", lambda: True)
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+
+    def audit_failure(record):
+        raise SandboxUnavailable("Could not write the sandbox audit log.")
+
+    def process_must_not_start(*args, **kwargs):
+        raise AssertionError("sandbox process started before audit preflight")
+
+    monkeypatch.setattr(runner, "_audit", audit_failure)
+    monkeypatch.setattr("app.sandbox_runner.subprocess.run", process_must_not_start)
+    with pytest.raises(SandboxUnavailable, match="audit log"):
+        runner.run(["pytest", "-q"], workspace, timeout=10)
