@@ -235,13 +235,18 @@ class SandboxRunner:
                 "process_vm_writev", "bpf", "keyctl", "add_key", "request_key",
                 "perf_event_open", "kexec_load", "kexec_file_load", "init_module",
                 "finit_module", "delete_module", "reboot", "swapon", "swapoff",
-                "setns", "unshare", "clone3", "open_by_handle_at", "name_to_handle_at",
+                "setns", "unshare", "open_by_handle_at", "name_to_handle_at",
                 "userfaultfd", "iopl", "ioperm", "acct", "quotactl",
             )
             for syscall in blocked:
                 number = library.seccomp_syscall_resolve_name(syscall.encode("ascii"))
                 if number >= 0 and library.seccomp_rule_add(context, 0x00050000 | errno.EPERM, number, 0) != 0:
                     raise OSError("Could not add seccomp rule: " + syscall)
+            clone3_number = library.seccomp_syscall_resolve_name(b"clone3")
+            if clone3_number >= 0 and library.seccomp_rule_add(
+                context, 0x00050000 | errno.ENOSYS, clone3_number, 0
+            ) != 0:
+                raise OSError("Could not disable clone3 for libc compatibility")
             clone_number = library.seccomp_syscall_resolve_name(b"clone")
             if clone_number >= 0:
                 clone_newuser = SeccompArgCmp(0, 7, 0x10000000, 0)
