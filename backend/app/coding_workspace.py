@@ -167,7 +167,7 @@ class CodingWorkspace:
         return {"committed": True, "commit": self._run(["git", "rev-parse", "HEAD"], root).stdout.strip()}
 
     def run_check(self, wid, check, approved):
-        commands = {"pytest": (["pytest", "-q"], "python"), "python -m pytest": (["python", "-m", "pytest", "-q"], "python"),
+        commands = {"pytest": (["pytest", "-q", "-p", "no:cacheprovider"], "python"), "python -m pytest": (["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"], "python"),
                     "npm run build": (["npm", "run", "build"], "node"), "npm test": (["npm", "test", "--", "--run"], "node"),
                     "cargo test": (["cargo", "test"], "rust"), "go test ./...": (["go", "test", "./..."], "go")}
         if not approved:
