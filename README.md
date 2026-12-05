@@ -86,9 +86,9 @@ The Models & Providers page can start one local `llama-server` process for an in
 ## Configuration and security
 
 - Keep provider API keys and GitHub tokens in the backend environment. Never put secrets in frontend settings, browser storage or committed files.
-- Coding Workspace repository commands are restricted to an allowlist and require explicit user approval. Commands still execute code from the connected repository; only work with repositories you trust.
+- Coding Workspace project checks are allowlisted, require explicit approval and run only through an opt-in Linux bubblewrap sandbox. Execution fails closed if isolation or audit logging is unavailable; see [Sandbox Security](docs/SECURITY_SANDBOX.md).
 - AI-generated code is proposed for review and is not applied until approved. Backups are created before edits. Branch creation, commits, pushes and pull-request creation each require their own approval.
-- REA is an optional external CLI. It is not bundled and runs only after explicit approval.
+- REA execution is temporarily disabled until it can be integrated and tested inside the sandbox.
 - The Memory Vault is local but is **not encrypted at rest** in this release. Memory context is not sent to a model unless retrieval is enabled for that chat.
 - Voice capture is user-initiated and requires browser microphone permission. Browser speech features vary by browser and operating system.
 - Local model recommendations are estimates, not compatibility or performance guarantees. Review model provenance and licences before downloading.
@@ -100,6 +100,7 @@ The Models & Providers page can start one local `llama-server` process for an in
 - [Local models and managed llama.cpp runtime](docs/LOCAL_MODELS.md)
 - [Offline Moonshine speech recognition](docs/OFFLINE_VOICE.md)
 - [Piper offline text-to-speech and voice management](docs/PIPER_TTS.md)
-- [Coding Workspace and REA](docs/CODING_WORKSPACE.md)
+- [Coding Workspace and sandbox security](docs/CODING_WORKSPACE.md)
+- [Sandbox security boundary and limitations](docs/SECURITY_SANDBOX.md)
 - [Development roadmap and deferred features](docs/ROADMAP.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
