@@ -4,7 +4,6 @@
       "name": "python",
       "version": "3.12",
       "base_image": "REPLACE_WITH_REVIEWED_IMAGE@sha256:REPLACE_WITH_64_HEX_DIGEST",
-      "rootfs": "runtime-images/rootfs/python",
       "executables": {"python": "usr/bin/python3", "pytest": "usr/bin/pytest"}
     }
   ]
