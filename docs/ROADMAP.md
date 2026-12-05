@@ -99,10 +99,12 @@
 - [x] Add allowlisted, user-approved build/test commands and AI diff review
 - [x] Add Git status, feature branch creation and selected-file commits
 - [x] Add GitHub push and pull-request creation using a backend-only GitHub token
-- [x] Integrate optional REA (Reverse Engineer Anything) CLI analysis for JavaScript applications and binary/artifact files
+- [ ] Re-enable optional REA (Reverse Engineer Anything) analysis only after its CLI/MCP execution is integrated and tested inside the sandbox
 - [ ] Add live agent task streaming, cancellation, resumable sessions and persistent task history
 - [x] Add specialist-agent handoffs for research, architecture and QA/security review
 - [x] Add initial Linux bubblewrap sandbox for approved coding checks; fail closed when disabled or unavailable, with no network, workspace-only writes, resource limits and audit log
+- [x] Probe namespace support before reporting the sandbox as available; reject symlinked workspace paths
+- [x] Preflight audit-log writability before starting an untrusted process
 - [ ] Add seccomp, cgroup-enforced quotas, curated runtime images and cross-platform isolation before generated skill execution
 - [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
 - [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
