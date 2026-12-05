@@ -104,6 +104,7 @@ def synthesise(text: str, voice_id: str, *, length_scale: float = 1.0) -> Path:
             raise PiperError(f"Piper synthesis failed: {detail}")
         return output
     except (OSError, subprocess.TimeoutExpired) as exc:
+        output.unlink(missing_ok=True)
         raise PiperError(f"Could not run Piper: {exc}") from exc
     except Exception:
         output.unlink(missing_ok=True)
