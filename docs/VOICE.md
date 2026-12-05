@@ -36,3 +36,23 @@ This small English model is US English. Do not present it as a British English m
 ## Current integration status
 
 The Models & Providers page currently provides upstream download/install links and size/licence notes. These options are not yet wired into the Voice Centre's live transcription pipeline. The next milestone is a selectable local runtime, model installation/status management, and streaming transcript events. Microphone audio should remain local when one of these local engines is selected.
+
+
+## Local text-to-speech (spoken JARVIS replies)
+
+The Voice Centre provides a **JARVIS — British Executive** speech profile using the browser/operating-system speech synthesis voices. It includes voice selection, a preview phrase, speaking-rate and pitch controls. The selected voice and settings are saved in browser local storage. This path is free and has no per-request API billing, but available voices and offline behaviour depend on the host browser and operating system.
+
+### Downloadable Piper British English voice
+
+Piper is an open-source local neural text-to-speech engine. The Voice Centre links to the British English Alan medium voice files:
+
+- Voice model: https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx?download=true
+- Model configuration: https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json?download=true
+- Piper runtime and installation instructions: https://github.com/OHF-Voice/piper1-gpl
+- Python package installation: `pip install piper-tts`
+
+The runtime and voice model must be installed separately. Check the upstream runtime and individual voice model licence notices before redistribution. Downloading the voice files does not currently register Piper with TomOS playback.
+
+### Current integration boundary
+
+AI replies use the selected browser speech voice when speech replies are enabled. Piper is currently an optional external download, not an active backend engine. A later integration should add verified downloads, progress and storage management, runtime detection, local audio generation and a fallback to browser speech synthesis. No audio should be sent to a cloud service for local playback.
