@@ -31,3 +31,36 @@ def test_runtime_packager_emits_verifiable_manifest_and_stable_archive(tmp_path)
     signature = base64.b64decode(manifest.pop("signature"))
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     key.public_key().verify(signature, payload)
+
+
+def test_runtime_packager_rejects_symlinked_rootfs_entry(tmp_path):
+    root = tmp_path / "rootfs"
+    for name in ("proc", "dev", "tmp", "usr/bin"):
+        (root / name).mkdir(parents=True, exist_ok=True)
+    target = root / "usr/bin/tool"
+    target.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    target.chmod(0o755)
+    (root / "usr/bin/alias").symlink_to(target)
+    result = subprocess.run([sys.executable, str(SCRIPT), "--name", "python", "--version", "3.12",
+                             "--rootfs", str(root), "--base-image",
+                             "example.invalid/python@sha256:" + "b" * 64, "--output", str(tmp_path / "out"),
+                             "--executables", '{"python":"usr/bin/tool"}'],
+                            env=os.environ.copy(), capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "symlink" in (result.stderr + result.stdout).lower()
+
+
+def test_rootfs_extractor_rejects_path_traversal(tmp_path):
+    import tarfile
+    import io
+    script = Path(__file__).parents[2] / "scripts" / "extract-runtime-rootfs.py"
+    archive = tmp_path / "unsafe.tar"
+    with tarfile.open(archive, "w") as tar:
+        item = tarfile.TarInfo("../escape")
+        item.size = 1
+        tar.addfile(item, io.BytesIO(b"x"))
+    result = subprocess.run([sys.executable, str(script), "--archive", str(archive),
+                             "--destination", str(tmp_path / "out")],
+                            capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "unsafe archive path" in (result.stderr + result.stdout).lower()
