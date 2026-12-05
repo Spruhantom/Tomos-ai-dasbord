@@ -74,3 +74,23 @@ class VastAIClient:
 
     async def destroy_instance(self, instance_id: int) -> dict[str, Any]:
         return await self._request("DELETE", f"/instances/{instance_id}/")
+
+    async def list_model_files(self, model_id: str) -> list[dict[str, Any]]:
+        from app.model_manager import list_gguf_files
+        result = await list_gguf_files(model_id)
+        return result["files"]
+
+    async def launch_inference_instance(self, offer_id: int, disk_gb: int, *, model_url: str, api_key: str, onstart: str) -> dict[str, Any]:
+        if len(onstart) > 4000:
+            raise VastAIError("Remote startup script exceeds the Vast.ai 4,048-character limit.")
+        return await self._request("PUT", f"/asks/{offer_id}/", json={
+            "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+            "disk": disk_gb,
+            "runtype": "ssh_direct",
+            "env": {"TOMOS_MODEL_URL": model_url, "TOMOS_API_KEY": api_key},
+            "onstart": onstart,
+            "label": "TomOS AI remote inference",
+        })
+
+    async def attach_ssh_key(self, instance_id: int, public_key: str) -> dict[str, Any]:
+        return await self._request("POST", f"/instances/{instance_id}/ssh", json={"ssh_key": public_key})
