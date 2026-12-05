@@ -18,6 +18,8 @@
 
 ## Milestone 3 — Voice-first assistant
 - [ ] Streaming speech-to-text
+- [x] Add a downloadable offline speech-model catalogue with Sherpa-ONNX Zipformer 20M and Vosk small English options
+- [ ] Integrate downloaded local speech models with microphone capture, live partial transcripts and model lifecycle controls
 - [x] Optional browser speech synthesis for AI replies with interrupt/cancel
 - [x] Click-to-talk browser dictation with interruption of spoken replies
 - [x] Explain unsupported browsers, blocked microphone access, missing devices, no-speech and recognition-service errors in the cockpit
