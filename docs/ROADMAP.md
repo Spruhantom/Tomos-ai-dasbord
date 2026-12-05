@@ -27,7 +27,9 @@
 - [x] Optional browser speech synthesis for AI replies with interrupt/cancel
 - [x] Configurable JARVIS-style British voice profile with voice selection, rate/pitch controls and preview
 - [x] Add optional Piper British English voice-model download links
-- [ ] Integrate Piper as a managed offline TTS runtime with model installation, voice switching and playback
+- [x] Add managed Piper CLI discovery, installed voice catalogue and local WAV synthesis API
+- [x] Add Voice Centre Piper output selection, installed voice switching and playback
+- [ ] Add guided Piper voice download/installation with checksums and progress
 - [x] Click-to-talk browser dictation with interruption of spoken replies
 - [x] Explain unsupported browsers, blocked microphone access, missing devices, no-speech and recognition-service errors in the cockpit
 - [x] Animated holographic AI core with standby, online, listening and thinking states
