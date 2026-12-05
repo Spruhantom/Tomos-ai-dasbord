@@ -43,6 +43,20 @@ Python 3.11+, Node.js 18+, npm, Git and a systemd user session are required for 
 
 See the [complete Linux installation guide](docs/INSTALL_LINUX.md) for service management, paths and troubleshooting.
 
+## Install on Windows
+
+On Windows 10/11, open PowerShell and run:
+
+```powershell
+$script = Join-Path $env:TEMP 'install-tomos-ai.ps1'
+Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install-windows.ps1' -OutFile $script
+powershell -NoProfile -ExecutionPolicy Bypass -File $script
+```
+
+The installer checks for Git, Python 3.11+ and Node.js 18+ (including npm), and uses Windows Package Manager when available to install missing prerequisites. It creates an isolated Python environment, installs backend dependencies, builds the frontend, and creates a desktop shortcut plus Start/Stop PowerShell scripts. The dashboard runs locally at [http://127.0.0.1:4173](http://127.0.0.1:4173), with the API on `127.0.0.1:8000`.
+
+Use `-NoPiper` to skip the optional Piper speech runtime and voice download, `-NoLaunch` to install without starting the dashboard, or `-SkipPrerequisiteInstall` to report missing tools rather than using winget. See [Windows installation](docs/INSTALL_WINDOWS.md) for details.
+
 ## Run from source
 
 ### Frontend
