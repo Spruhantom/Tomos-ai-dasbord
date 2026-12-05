@@ -56,6 +56,8 @@ export default function App() {
   const [piperVoiceId, setPiperVoiceId] = useState(() => localStorage.getItem('tomos-piper-voice') || '');
   const [piperRuntimeAvailable, setPiperRuntimeAvailable] = useState(false);
   const [piperVoiceDirectory, setPiperVoiceDirectory] = useState('');
+  const [piperCatalog, setPiperCatalog] = useState<Array<{ id: string; name: string; language: string; quality: string; size_bytes: number; license: string; installed: boolean }>>([]);
+  const [piperDownloads, setPiperDownloads] = useState<Record<string, { status: string; progress?: number; downloaded_bytes?: number; total_bytes?: number; error?: string }>>({});
   const piperAudio = useRef<HTMLAudioElement | null>(null);
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -132,14 +134,56 @@ export default function App() {
   useEffect(() => { localStorage.setItem('tomos-speech-output-mode', speechOutputMode); }, [speechOutputMode]);
   useEffect(() => { localStorage.setItem('tomos-piper-voice', piperVoiceId); }, [piperVoiceId]);
   useEffect(() => {
-    const refreshPiper = () => fetch((import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000') + '/api/voice/piper/voices')
-      .then(response => response.ok ? response.json() : Promise.reject(new Error('Piper status unavailable')))
-      .then(data => { setPiperVoices(data.voices || []); setPiperRuntimeAvailable(Boolean(data.runtime_available)); setPiperVoiceDirectory(data.voice_directory || ''); if (!piperVoiceId && data.voices?.length) setPiperVoiceId(data.voices[0].id); })
-      .catch(() => { setPiperRuntimeAvailable(false); });
+    let active = true;
+    const refreshPiper = async () => {
+      const api = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+      try {
+        const [voicesResponse, catalogResponse] = await Promise.all([
+          fetch(api + '/api/voice/piper/voices'),
+          fetch(api + '/api/voice/piper/catalog'),
+        ]);
+        if (!voicesResponse.ok || !catalogResponse.ok) throw new Error('Piper status unavailable');
+        const [voicesData, catalogData] = await Promise.all([voicesResponse.json(), catalogResponse.json()]);
+        if (!active) return;
+        setPiperVoices(voicesData.voices || []);
+        setPiperRuntimeAvailable(Boolean(voicesData.runtime_available));
+        setPiperVoiceDirectory(voicesData.voice_directory || '');
+        setPiperCatalog(catalogData.voices || []);
+        setPiperDownloads(catalogData.downloads || {});
+        if (!piperVoiceId && voicesData.voices?.length) setPiperVoiceId(voicesData.voices[0].id);
+      } catch {
+        if (active) setPiperRuntimeAvailable(false);
+      }
+    };
     void refreshPiper();
-    const timer = window.setInterval(refreshPiper, 30000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(refreshPiper, 2500);
+    return () => { active = false; window.clearInterval(timer); };
   }, [piperVoiceId]);
+
+  const installPiperVoice = async (voiceId: string) => {
+    const api = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+    try {
+      const response = await fetch(api + '/api/voice/piper/catalog/install/' + encodeURIComponent(voiceId), { method: 'POST' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Could not start voice download.');
+      setVoiceNotice('Downloading Piper voice. Progress and checksum verification are shown below.');
+    } catch (error) {
+      setVoiceNotice(error instanceof Error ? error.message : 'Could not download Piper voice.');
+    }
+  };
+
+  const uninstallPiperVoice = async (voiceId: string) => {
+    const api = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+    try {
+      const response = await fetch(api + '/api/voice/piper/catalog/installed/' + encodeURIComponent(voiceId), { method: 'DELETE' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'Could not remove voice.');
+      if (piperVoiceId === voiceId) setPiperVoiceId('');
+      setVoiceNotice('Piper voice removed from local storage.');
+    } catch (error) {
+      setVoiceNotice(error instanceof Error ? error.message : 'Could not remove Piper voice.');
+    }
+  };
   useEffect(() => { const sync = (event: Event) => setSelectedModel((event as CustomEvent<string>).detail || ''); window.addEventListener('tomos-model-selected', sync); return () => window.removeEventListener('tomos-model-selected', sync); }, []);
   useEffect(() => () => { recognition.current?.stop(); const mic = offlineMic.current; if (mic) { void mic.stop().catch(() => undefined).finally(() => mic.close()); offlineMic.current = null; } piperAudio.current?.pause(); stopAudioMeter(); }, []);
 
@@ -377,10 +421,30 @@ export default function App() {
                     {piperVoices.length ? piperVoices.map(voice => <option key={voice.id} value={voice.id}>{voice.name} · {voice.language} · {voice.quality}</option>) : <option value="">No Piper voices installed</option>}
                   </select>
                   <div className="offline-voice-status">
-                    <div><b>{piperRuntimeAvailable ? 'Piper runtime detected' : 'Piper runtime not detected'}</b><span>{piperVoices.length} voices</span></div>
-                    <small>Voice directory: {piperVoiceDirectory || 'Backend unavailable'}. Install a Piper runtime and a matching .onnx model plus .onnx.json config file. TomOS discovers installed voice pairs automatically.</small>
+                    <div><b>{piperRuntimeAvailable ? 'Piper runtime detected' : 'Piper runtime not detected'}</b><span>{piperVoices.length} installed</span></div>
+                    <small>Voice directory: {piperVoiceDirectory || 'Backend unavailable'}. The runtime is installed separately; TomOS can download and verify supported voice models here.</small>
                   </div>
-                  <div className="voice-slider-row"><label htmlFor="piper-rate">Speaking speed <b>{speechRate.toFixed(2)}×</b></label><input id="piper-rate" type="range" min="0.65" max="1.2" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))}/></div>\n                  <button className="jarvis-preview-button" onClick={() => void playPiperSpeech('Good afternoon. All systems are operational. How may I assist you today?')} disabled={!piperRuntimeAvailable || !piperVoiceId}><Play size={14}/> Preview offline Piper voice</button>
+                  <div className="offline-voice-status">
+                    <div><b>Available Piper voices</b><span>{piperCatalog.length} in catalogue</span></div>
+                    {piperCatalog.map(voice => {
+                      const download = piperDownloads[voice.id];
+                      const downloading = download?.status === 'downloading' || download?.status === 'starting';
+                      const installed = voice.installed || download?.status === 'complete';
+                      const size = (voice.size_bytes / (1024 * 1024)).toFixed(1);
+                      return <div key={voice.id} className="piper-catalog-item">
+                        <div><b>{voice.name} · {voice.language}</b><span>{voice.quality} · {size} MB · {voice.license}</span></div>
+                        {downloading ? <>
+                          <div className="offline-voice-track"><span style={{ width: (download?.progress || 0) + '%' }}/></div>
+                          <small>Downloading and verifying · {download?.progress || 0}%</small>
+                        </> : download?.status === 'failed' ? <small role="alert">{download.error || 'Download failed checksum or network verification.'}</small> : null}
+                        {installed
+                          ? <button className="jarvis-preview-button" onClick={() => void uninstallPiperVoice(voice.id)}>Remove voice</button>
+                          : <button className="jarvis-preview-button" onClick={() => void installPiperVoice(voice.id)} disabled={downloading}>Download voice</button>}
+                      </div>;
+                    })}
+                  </div>
+                  <div className="voice-slider-row"><label htmlFor="piper-rate">Speaking speed <b>{speechRate.toFixed(2)}×</b></label><input id="piper-rate" type="range" min="0.65" max="1.2" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))}/></div>
+                  <button className="jarvis-preview-button" onClick={() => void playPiperSpeech('Good afternoon. All systems are operational. How may I assist you today?')} disabled={!piperRuntimeAvailable || !piperVoiceId}><Play size={14}/> Preview offline Piper voice</button>
                   <p className="voice-settings-note">Piper speech is generated by the local TomOS backend. Text is not sent to a cloud speech service.</p>
                 </> : <>
                   <label className="voice-setting-label">Speech voice</label>
