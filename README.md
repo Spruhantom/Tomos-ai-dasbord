@@ -16,6 +16,10 @@ A voice-first, all-in-one AI workspace for web and Linux desktop.
 - Local inference: LM Studio adapter and API integration implemented; Ollama planned.
 - Desktop: Tauri wrapper around the web frontend (planned).
 
+## Offline speech-to-text models
+
+The Models & Providers screen includes optional download links for the small Sherpa-ONNX streaming Zipformer English model and the Vosk small English model. They are free model packages intended for local inference; the catalogue links to upstream downloads and documentation. Downloading a package does not yet activate it in JARVIS — local runtime installation, model management and live microphone integration remain in progress. See [offline speech model notes](docs/SPEECH_MODELS.md).
+
 ## LM Studio API
 
 Configure and start LM Studio's Local Server, then run the backend. The API provides status, model discovery and non-streaming chat endpoints. See [AI provider setup](docs/PROVIDERS.md) for details and example requests.
