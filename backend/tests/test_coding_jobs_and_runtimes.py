@@ -32,7 +32,7 @@ from app.coding_jobs import CodingJobManager
 class FakeSandbox:
     _runtime_root = None
 
-    def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+    def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None, read_only_source=False, output_dir=None):
         if progress_callback:
             progress_callback(1.2)
         if cancel_event and cancel_event.is_set():
