@@ -126,7 +126,17 @@ async def start_runtime(model_id: str, filename: str) -> dict[str, Any]:
             except httpx.HTTPError:
                 pass
             await asyncio.sleep(1)
-        await stop_runtime()
+        process = _process
+        if process is not None and process.returncode is None:
+            process.terminate()
+            try:
+                await asyncio.wait_for(process.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+        _process = None
+        _model_id = _model_filename = None
+        _model_path = None
         _last_error = f"llama-server did not become ready within {STARTUP_TIMEOUT_SECONDS} seconds."
         raise RuntimeError(_last_error)
 

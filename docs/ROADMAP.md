@@ -18,7 +18,7 @@
 - [x] Browse GGUF files in a selected Hugging Face repository
 - [x] Download GGUF files into the local model library with SHA-256 verification when upstream metadata provides it
 - [x] Show download progress, cancel active downloads, list installed model files and delete local files
-- [ ] Load installed models into a managed llama.cpp-compatible runtime and expose them as chat providers
+- [x] Start/stop a managed llama.cpp server for installed GGUF models and expose it as a streaming chat provider (host runtime installed separately)
 - [x] Streaming chat API and browser-persisted conversation history
 
 ## Milestone 3 — Voice-first assistant
