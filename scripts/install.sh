@@ -35,10 +35,10 @@ if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || !
       sudo apt-get install -y git python3 python3-venv python3-dev build-essential curl ca-certificates nodejs npm espeak-ng
       ;;
     fedora|rhel|centos|rocky|almalinux)
-      sudo dnf install -y git python3 python3-devel gcc gcc-c++ make curl ca-certificates nodejs npm
+      sudo dnf install -y git python3 python3-devel gcc gcc-c++ make curl ca-certificates nodejs npm espeak-ng
       ;;
     arch|manjaro|endeavouros|garuda)
-      sudo pacman -Sy --needed --noconfirm git python python-pip base-devel curl ca-certificates nodejs npm
+      sudo pacman -S --needed --noconfirm git python python-pip base-devel curl ca-certificates nodejs npm espeak-ng
       ;;
     *) fail "Unsupported distro: $ID. Supported: Ubuntu/Debian, Fedora/RHEL and Arch." ;;
   esac
