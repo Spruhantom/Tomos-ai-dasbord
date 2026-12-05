@@ -22,13 +22,9 @@ build_runtime() {
   local temp="$OUT/.tmp-$name"
   rm -rf "$temp"
   mkdir -p "$temp/rootfs"
-  podman export "$container_id" | python3 - "$temp/rootfs" <<'PY'
-import sys, tarfile
-from pathlib import Path
-destination = Path(sys.argv[1])
-with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as archive:
-    archive.extractall(destination, filter="data")
-PY
+  podman export --output "$temp/rootfs.tar" "$container_id"
+  python3 -c 'import sys,tarfile; from pathlib import Path; destination=Path(sys.argv[1]); archive=tarfile.open(sys.argv[2], "r:*"); archive.extractall(destination, filter="data"); archive.close()' "$temp/rootfs" "$temp/rootfs.tar"
+  rm "$temp/rootfs.tar"
   podman rm "$container_id" >/dev/null
   PYTHONPATH="$ROOT/backend" python3 - "$temp" "$name" "$image_ref" "$executable" "$BUILDER_ID" "$SOURCE_DATE_EPOCH" <<'PY'
 import hashlib, json, os, sys, time
