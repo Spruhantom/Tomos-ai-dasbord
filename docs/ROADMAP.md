@@ -68,7 +68,23 @@
 - [ ] Add skill versioning, provenance, audit history, rollback and disable controls
 - [ ] Reuse approved skills across agents; do not silently rewrite or self-grant permissions to existing skills
 
-## Milestone 6 — Desktop and release
+## Milestone 6 — Conversation memory vault
+- [x] Add a local SQLite text vault for user-approved notes and conversation excerpts
+- [x] Add searchable, editable, categorised memories with tags and source references
+- [x] Add Markdown export and deletion controls
+- [x] Add opt-in relevant-memory retrieval for chat context; off by default and visibly disclosed for cloud providers
+- [x] Add AI-generated memory suggestions from the selected model, with explicit save/dismiss approval before anything enters the vault
+- [ ] Add memory deduplication, confidence scoring and expiry/review controls
+- [ ] Add stronger local vault encryption and backup/restore options
+
+## Milestone 7 — Optional Heretic model tools
+- [x] Add an off-by-default Heretic integration toggle and CLI detection
+- [x] Provide model-ID command preparation and installation guidance without bundling Heretic
+- [ ] Add managed interactive execution, progress/cancellation and result import after a cross-platform terminal/process design is validated
+- [ ] Add hardware preflight, model compatibility checks, output isolation and before/after evaluation
+- [ ] Review AGPL-3.0-or-later obligations before any distribution or tighter code integration
+
+## Milestone 8 — Desktop and release
 - [ ] Tauri Linux application
 - [ ] Packaging and installer
 - [ ] CI builds, tests and release artifacts
