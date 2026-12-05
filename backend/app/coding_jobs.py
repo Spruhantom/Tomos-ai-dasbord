@@ -91,6 +91,12 @@ class CodingJobManager:
         return self.get(job_id)
 
     def _execute(self, job_id, command, root: Path, runtime, cancel_event):
+        if cancel_event.is_set():
+            self._update(job_id, status="cancelled", progress="Cancelled before sandbox launch.", finished_at=time.time())
+            with self._lock:
+                self._cancel.pop(job_id, None)
+                self._threads.pop(job_id, None)
+            return
         self._update(job_id, status="running", progress="Starting isolated sandbox execution.", started_at=time.time())
         try:
             result = self.workspace.sandbox.run(
