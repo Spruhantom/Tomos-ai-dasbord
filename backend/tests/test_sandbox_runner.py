@@ -237,7 +237,7 @@ def test_hmac_audit_refuses_tampered_history(tmp_path, monkeypatch):
     runner._audit({"event": "start", "job": "one"})
     record = json.loads(runner.audit_path.read_text())
     record["job"] = "attacker-modified"
-    runner.audit_path.write_text(json.dumps(record) + "\\n")
+    runner.audit_path.write_text(json.dumps(record) + "\n")
     with pytest.raises(SandboxUnavailable, match="integrity verification"):
         runner._audit({"event": "finish", "job": "one"})
 
