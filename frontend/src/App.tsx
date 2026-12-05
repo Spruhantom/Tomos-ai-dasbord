@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ModelsPanel from './ModelsPanel';
 import BuildPanel from './BuildPanel';
-import { Activity, AudioLines, Bot, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu } from 'lucide-react';
+import { Activity, AudioLines, Bot, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu, Play, Download } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; content: string };
 type SpeechRecognitionLike = {
@@ -34,6 +34,10 @@ export default function App() {
   const [selectedModel, setSelectedModel] = useState(() => localStorage.getItem('tomos-selected-model') || '');
   const [sending, setSending] = useState(false);
   const [speakReplies, setSpeakReplies] = useState(() => localStorage.getItem('tomos-speak-replies') === 'true');
+  const [speechVoices, setSpeechVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedSpeechVoice, setSelectedSpeechVoice] = useState(() => localStorage.getItem('tomos-speech-voice') || '');
+  const [speechRate, setSpeechRate] = useState(() => Number(localStorage.getItem('tomos-speech-rate') || '0.92'));
+  const [speechPitch, setSpeechPitch] = useState(() => Number(localStorage.getItem('tomos-speech-pitch') || '0.88'));
   const recognition = useRef<SpeechRecognitionLike | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const [micLevel, setMicLevel] = useState(0);
@@ -87,6 +91,23 @@ export default function App() {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
   useEffect(() => { localStorage.setItem('tomos-chat-history', JSON.stringify(messages.slice(-100))); }, [messages]);
   useEffect(() => { localStorage.setItem('tomos-speak-replies', String(speakReplies)); }, [speakReplies]);
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const updateVoices = () => {
+      const voices = window.speechSynthesis.getVoices();
+      setSpeechVoices(voices);
+      if (!selectedSpeechVoice && voices.length) {
+        const british = voices.find(voice => voice.lang.toLowerCase() === 'en-gb');
+        if (british) setSelectedSpeechVoice(british.voiceURI);
+      }
+    };
+    updateVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', updateVoices);
+    return () => window.speechSynthesis.removeEventListener('voiceschanged', updateVoices);
+  }, [selectedSpeechVoice]);
+  useEffect(() => { localStorage.setItem('tomos-speech-voice', selectedSpeechVoice); }, [selectedSpeechVoice]);
+  useEffect(() => { localStorage.setItem('tomos-speech-rate', String(speechRate)); }, [speechRate]);
+  useEffect(() => { localStorage.setItem('tomos-speech-pitch', String(speechPitch)); }, [speechPitch]);
   useEffect(() => { const sync = (event: Event) => setSelectedModel((event as CustomEvent<string>).detail || ''); window.addEventListener('tomos-model-selected', sync); return () => window.removeEventListener('tomos-model-selected', sync); }, []);
   useEffect(() => () => { recognition.current?.stop(); stopAudioMeter(); }, []);
 
@@ -168,6 +189,9 @@ export default function App() {
       if (speakReplies && 'speechSynthesis' in window) {
         const utterance = new SpeechSynthesisUtterance(answer);
         utterance.lang = 'en-GB';
+        utterance.rate = speechRate;
+        utterance.pitch = speechPitch;
+        utterance.voice = speechVoices.find(voice => voice.voiceURI === selectedSpeechVoice) || speechVoices.find(voice => voice.lang.toLowerCase() === 'en-gb') || null;
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utterance);
       }
@@ -206,6 +230,19 @@ export default function App() {
                 <button className={speakReplies ? 'cockpit-control active' : 'cockpit-control'} onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }}><Volume2 size={16}/>{speakReplies ? 'Voice replies on' : 'Voice replies off'}</button>
               </div>
               {voiceNotice && <p className="voice-notice" role="status" aria-live="polite">{voiceNotice}</p>}
+              {active === 'Voice centre' && <div className="jarvis-voice-settings">
+                <div className="jarvis-voice-heading"><div><b>JARVIS voice profile</b><small>British Executive · calm, measured delivery</small></div><span className="voice-profile-chip">LOCAL / FREE</span></div>
+                <label className="voice-setting-label">Speech voice</label>
+                <select className="voice-setting-select" value={selectedSpeechVoice} onChange={event => setSelectedSpeechVoice(event.target.value)}>
+                  <option value="">System default · en-GB preferred</option>
+                  {speechVoices.map(voice => <option value={voice.voiceURI} key={voice.voiceURI}>{voice.name} ({voice.lang}){voice.default ? ' · Default' : ''}</option>)}
+                </select>
+                <div className="voice-slider-row"><label htmlFor="jarvis-rate">Speaking speed <b>{speechRate.toFixed(2)}×</b></label><input id="jarvis-rate" type="range" min="0.65" max="1.2" step="0.05" value={speechRate} onChange={event => setSpeechRate(Number(event.target.value))}/></div>
+                <div className="voice-slider-row"><label htmlFor="jarvis-pitch">Voice pitch <b>{speechPitch.toFixed(2)}</b></label><input id="jarvis-pitch" type="range" min="0.65" max="1.2" step="0.05" value={speechPitch} onChange={event => setSpeechPitch(Number(event.target.value))}/></div>
+                <button className="jarvis-preview-button" onClick={() => { if (!('speechSynthesis' in window)) return; window.speechSynthesis.cancel(); const sample = new SpeechSynthesisUtterance('Good afternoon. All systems are operational. How may I assist you today?'); sample.lang = 'en-GB'; sample.rate = speechRate; sample.pitch = speechPitch; sample.voice = speechVoices.find(voice => voice.voiceURI === selectedSpeechVoice) || speechVoices.find(voice => voice.lang.toLowerCase() === 'en-gb') || null; window.speechSynthesis.speak(sample); }}><Play size={14}/> Preview JARVIS voice</button>
+                <div className="voice-engine-download"><div><b>Want a fully offline voice engine?</b><small>Piper offers downloadable British English voice models for local synthesis.</small></div><a href="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx?download=true" target="_blank" rel="noreferrer"><Download size={13}/> Voice model (.onnx)</a><a href="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json?download=true" target="_blank" rel="noreferrer">Model config</a><a href="https://github.com/OHF-Voice/piper1-gpl" target="_blank" rel="noreferrer">Piper runtime</a></div>
+                <p className="voice-settings-note">The preview uses voices supplied by your browser or operating system. Availability and offline support depend on the installed voice. Piper model downloads are optional and are not yet connected to the app's playback engine.</p>
+              </div>}
               <div className="cockpit-telemetry"><div><Radio size={14}/><span>INPUT</span><b>{listening ? `${Math.round(micLevel * 100)}% LEVEL` : 'STANDBY'}</b></div><div><Cpu size={14}/><span>ENGINE</span><b>{sending ? 'WORKING' : selectedModel ? 'READY' : 'IDLE'}</b></div><div><Activity size={14}/><span>SESSION</span><b>{messages.length} MESSAGES</b></div></div>
             </div>
             <div className="cockpit-chat panel">
