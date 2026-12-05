@@ -286,8 +286,9 @@ class SandboxRunner:
 
     @staticmethod
     def _rootfs_sha256(root: Path) -> str:
-        """Hash a rootfs tree deterministically; reject links and special files."""
+        """Hash a rootfs tree deterministically, allowing only safe internal relative symlinks."""
         digest = hashlib.sha256()
+        root = root.resolve(strict=True)
         for current, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
             current_path = Path(current)
             dirnames.sort()
@@ -295,16 +296,35 @@ class SandboxRunner:
             for dirname in list(dirnames):
                 entry = current_path / dirname
                 info = entry.lstat()
-                if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-                    raise ValueError("Runtime rootfs contains a symlink or non-directory entry.")
                 relative = entry.relative_to(root).as_posix().encode("utf-8")
-                digest.update(b"D" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]))
+                if stat.S_ISLNK(info.st_mode):
+                    target = os.readlink(entry)
+                    if Path(target).is_absolute():
+                        raise ValueError("Runtime rootfs contains an absolute symlink.")
+                    resolved = entry.resolve(strict=True)
+                    if resolved != root and root not in resolved.parents:
+                        raise ValueError("Runtime rootfs symlink escapes the image.")
+                    digest.update(b"L" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]) + target.encode("utf-8") + bytes([0]))
+                    dirnames.remove(dirname)
+                elif stat.S_ISDIR(info.st_mode):
+                    digest.update(b"D" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]))
+                else:
+                    raise ValueError("Runtime rootfs contains a non-directory entry.")
             for filename in filenames:
                 entry = current_path / filename
                 info = entry.lstat()
-                if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                    raise ValueError("Runtime rootfs contains a symlink or special file.")
                 relative = entry.relative_to(root).as_posix().encode("utf-8")
+                if stat.S_ISLNK(info.st_mode):
+                    target = os.readlink(entry)
+                    if Path(target).is_absolute():
+                        raise ValueError("Runtime rootfs contains an absolute symlink.")
+                    resolved = entry.resolve(strict=True)
+                    if resolved != root and root not in resolved.parents:
+                        raise ValueError("Runtime rootfs symlink escapes the image.")
+                    digest.update(b"L" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]) + target.encode("utf-8") + bytes([0]))
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Runtime rootfs contains a special file.")
                 digest.update(b"F" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]))
                 with entry.open("rb") as stream:
                     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
