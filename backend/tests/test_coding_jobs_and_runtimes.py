@@ -15,7 +15,7 @@ def _attach_test_provenance(image, manifest, builder_id="https://github.com/Spru
         "predicateType": "https://slsa.dev/provenance/v1",
         "predicate": {"buildDefinition": {"buildType": "https://tomos.dev/runtime-image/v1",
                       "externalParameters": {"baseImage": "example@sha256:" + "a" * 64},
-                      "resolvedDependencies": []},
+                      "resolvedDependencies": [{"uri": "oci://example@sha256:" + "a" * 64, "digest": {"sha256": "a" * 64}}]},
                       "runDetails": {"builder": {"id": builder_id}}},
     }
     raw = json.dumps(statement, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
