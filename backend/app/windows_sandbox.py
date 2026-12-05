@@ -19,6 +19,10 @@ class WindowsSandboxRunner:
                 "platform": "windows" if supported else platform.system().lower(),
                 "runtime": "restricted-token+job-object" if supported else None,
                 "network": "not isolated by this backend",
+                "workspace_access": "read-only source snapshot; separate low-integrity output",
+                "home_and_credentials": "host profile remains visible; access reduced by restricted token and low integrity",
+                "resource_limits": {"cpu_seconds": 300, "memory_bytes": 2147483648, "processes": 64},
+                "runtimes": {"configured": False, "runtimes": []},
                 "reason": None if supported and enabled else
                     ("Windows sandbox is disabled." if supported else "Windows sandbox is available only on Windows.")}
 
@@ -52,6 +56,11 @@ class WindowsSandboxRunner:
         from ctypes import Structure, byref, sizeof, c_void_p, c_ulong, c_size_t, c_uint64
         advapi = ctypes.WinDLL("advapi32", use_last_error=True)
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel.CreateJobObjectW.argtypes = [c_void_p, wintypes.LPCWSTR]
+        kernel.LocalFree.restype = c_void_p
+        advapi.GetLengthSid.restype = c_ulong
 
         class SID_AND_ATTRIBUTES(Structure):
             _fields_ = [("Sid", c_void_p), ("Attributes", c_ulong)]
