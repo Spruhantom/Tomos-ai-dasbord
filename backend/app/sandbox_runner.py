@@ -573,13 +573,15 @@ class SandboxRunner:
             raise SandboxUnavailable("Could not write or verify the sandbox audit log.") from exc
 
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
-            runtime: str | None = None, cancel_event=None, progress_callback=None) -> subprocess.CompletedProcess:
+            runtime: str | None = None, cancel_event=None, progress_callback=None,
+            source_read_only: bool = False, output_dir: Path | None = None) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
-        command = self._command(argv, workspace, runtime=runtime,\n                                source_read_only=source_read_only, output_dir=output_dir)
+        command = self._command(argv, workspace, runtime=runtime,
+                                source_read_only=source_read_only, output_dir=output_dir)
         seccomp = self._seccomp_filter()
         if seccomp is not None:
             marker = command.index("--")
