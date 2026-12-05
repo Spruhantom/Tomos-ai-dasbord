@@ -215,6 +215,12 @@ class SandboxRunner:
         library.seccomp_syscall_resolve_name.restype = ctypes.c_int
         library.seccomp_rule_add.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint]
         library.seccomp_rule_add.restype = ctypes.c_int
+        class SeccompArgCmp(ctypes.Structure):
+            _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int),
+                        ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64)]
+        library.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int,
+                                                    ctypes.c_uint, ctypes.POINTER(SeccompArgCmp)]
+        library.seccomp_rule_add_array.restype = ctypes.c_int
         library.seccomp_export_bpf.argtypes = [ctypes.c_void_p, ctypes.c_int]
         library.seccomp_export_bpf.restype = ctypes.c_int
         library.seccomp_release.argtypes = [ctypes.c_void_p]
@@ -229,13 +235,21 @@ class SandboxRunner:
                 "process_vm_writev", "bpf", "keyctl", "add_key", "request_key",
                 "perf_event_open", "kexec_load", "kexec_file_load", "init_module",
                 "finit_module", "delete_module", "reboot", "swapon", "swapoff",
-                "setns", "unshare", "open_by_handle_at", "name_to_handle_at",
+                "setns", "unshare", "clone3", "open_by_handle_at", "name_to_handle_at",
                 "userfaultfd", "iopl", "ioperm", "acct", "quotactl",
             )
             for syscall in blocked:
                 number = library.seccomp_syscall_resolve_name(syscall.encode("ascii"))
                 if number >= 0 and library.seccomp_rule_add(context, 0x00050000 | errno.EPERM, number, 0) != 0:
                     raise OSError("Could not add seccomp rule: " + syscall)
+            clone_number = library.seccomp_syscall_resolve_name(b"clone")
+            if clone_number >= 0:
+                clone_newuser = SeccompArgCmp(0, 7, 0x10000000, 0)
+                if library.seccomp_rule_add_array(
+                    context, 0x00050000 | errno.EPERM, clone_number, 1,
+                    ctypes.byref(clone_newuser)
+                ) != 0:
+                    raise OSError("Could not block creation of nested user namespaces")
             if library.seccomp_export_bpf(context, output.fileno()) != 0:
                 raise OSError("Could not export seccomp BPF.")
             output.seek(0)
