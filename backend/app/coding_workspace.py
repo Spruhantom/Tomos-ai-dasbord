@@ -304,36 +304,15 @@ class CodingWorkspace:
                                   (major >= 26 and (major > 26 or (minor, patch) >= (12, 1))))
             except CodingError:
                 pass
-        return {"available": bool(npx and compatible), "execution_enabled": False, "node_version": version,
+        return {"available": False, "runtime_compatible": bool(npx and compatible), "execution_enabled": False, "node_version": version,
                 "npx_available": bool(npx), "package": "rea-agents@7.0.0",
                 "license": "MIT", "note": "Execution is disabled until REA runs inside the isolated sandbox."}
 
     def rea_analyze(self, wid, relative, mode, approved):
-        import shutil
         if not approved:
             raise CodingError("Explicit approval is required before REA inspects a target.")
         raise CodingError("REA execution is disabled until it is integrated with the isolated sandbox.")
-        if not self.rea_status()["available"]:
-            raise CodingError("REA requires npx and Node.js 22.23.4+, 24.22.1+ or 26.12.1+.")
-        _, root = self._get(wid)
-        target = self._path(root, relative, True)
-        if not target.exists():
-            raise CodingError("REA target was not found.")
-        if mode == "javascript":
-            args = ["npx", "--yes", "rea-agents@7.0.0", "analyze-javascript-application", str(target), "--json"]
-        elif mode == "artifact":
-            args = ["npx", "--yes", "rea-agents@7.0.0", "inspect-artifact", str(target), "--json"]
-        else:
-            raise CodingError("Unsupported REA analysis mode.")
-        env = {**os.environ, "CI": "1", "npm_config_yes": "true"}
-        try:
-            result = subprocess.run(args, cwd=root, env=env, text=True, capture_output=True,
-                                    timeout=600, shell=False)
-        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-            raise CodingError("REA is unavailable or analysis timed out.") from exc
-        if result.returncode:
-            raise CodingError((result.stderr or result.stdout or "REA analysis failed")[-4000:])
-        return {"mode": mode, "target": relative, "output": result.stdout[-20000:], "stderr": result.stderr[-4000:]}
+
 
     def push_pr(self, wid, title, body, base, approved):
         import base64
