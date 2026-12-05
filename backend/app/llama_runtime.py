@@ -99,7 +99,7 @@ async def start_runtime(model_id: str, filename: str) -> dict[str, Any]:
         if not executable:
             raise RuntimeError("llama-server was not found. Install llama.cpp or set TOMOS_LLAMA_SERVER to its executable path.")
         port = _port()
-        command = [executable, "--model", str(model_path), "--host", "127.0.0.1", "--port", str(port),
+        command = [executable, "--model", str(model_path), "--alias", filename, "--host", "127.0.0.1", "--port", str(port),
                    "--ctx-size", os.getenv("TOMOS_LLAMA_CONTEXT_SIZE", "4096"), "--n-gpu-layers", "99"]
         _last_error = None
         try:
