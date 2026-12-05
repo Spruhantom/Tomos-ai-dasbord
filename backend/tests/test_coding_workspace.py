@@ -61,3 +61,32 @@ def test_branch_creation_requires_approval(tmp_path, monkeypatch):
         assert "approval" in str(exc).lower()
     else:
         raise AssertionError("Unapproved branch creation was accepted")
+
+
+def test_approved_project_check_fails_closed_without_sandbox(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("TOMOS_SANDBOX_ENABLED", "0")
+    manager = CodingWorkspace()
+    workspace = manager.root / "sample"
+    workspace.mkdir()
+    manager.items["sample"] = {"id": "sample", "name": "owner/repo", "url": "https://github.com/owner/repo"}
+    try:
+        manager.run_check("sample", "pytest", True)
+    except CodingError as exc:
+        assert "sandbox" in str(exc).lower() or "bubblewrap" in str(exc).lower()
+    else:
+        raise AssertionError("Approved check must not fall back to host execution")
+
+
+def test_rea_execution_is_disabled_until_sandbox_integration(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_DATA_DIR", str(tmp_path))
+    manager = CodingWorkspace()
+    status = manager.rea_status()
+    assert status["available"] is False
+    assert status["execution_enabled"] is False
+    try:
+        manager.rea_analyze("unused", ".", "javascript", True)
+    except CodingError as exc:
+        assert "sandbox" in str(exc).lower()
+    else:
+        raise AssertionError("REA must remain disabled until sandboxed")
