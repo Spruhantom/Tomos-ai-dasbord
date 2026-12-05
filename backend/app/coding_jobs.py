@@ -1,0 +1,133 @@
+"""Persistent, cancellable coding-check jobs."""
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+
+
+COMMANDS = {
+    "pytest": (["pytest", "-q"], "python"),
+    "python -m pytest": (["python", "-m", "pytest", "-q"], "python"),
+    "npm run build": (["npm", "run", "build"], "node"),
+    "npm test": (["npm", "test", "--", "--run"], "node"),
+    "cargo test": (["cargo", "test"], "rust"),
+    "go test ./...": (["go", "test", "./..."], "go"),
+}
+
+
+class CodingJobManager:
+    """Run approved sandbox checks in background threads and persist their history."""
+
+    def __init__(self, workspace):
+        self.workspace = workspace
+        self.database = workspace.meta.parent / "coding-jobs.sqlite3"
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._cancel: dict[str, threading.Event] = {}
+        self._threads: dict[str, threading.Thread] = {}
+        with self._connect() as db:
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS coding_jobs (
+                    id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, check_name TEXT NOT NULL,
+                    command TEXT NOT NULL, status TEXT NOT NULL, progress TEXT NOT NULL,
+                    created_at REAL NOT NULL, started_at REAL, updated_at REAL NOT NULL,
+                    finished_at REAL, stdout TEXT NOT NULL DEFAULT '', stderr TEXT NOT NULL DEFAULT '',
+                    error TEXT
+                )
+            """)
+            db.execute("""
+                UPDATE coding_jobs SET status='interrupted',
+                progress='Backend restarted before this task completed.',
+                updated_at=?, finished_at=? WHERE status IN ('queued','running','cancelling')
+            """, (time.time(), time.time()))
+
+    def _connect(self):
+        db = sqlite3.connect(self.database, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def _update(self, job_id: str, **fields):
+        if not fields:
+            return
+        fields["updated_at"] = time.time()
+        assignments = ", ".join(f"{key}=?" for key in fields)
+        with self._connect() as db:
+            db.execute(f"UPDATE coding_jobs SET {assignments} WHERE id=?", (*fields.values(), job_id))
+
+    def start(self, workspace_id: str, check_name: str, approved: bool):
+        if not approved:
+            raise ValueError("Explicit approval is required before running project commands.")
+        if check_name not in COMMANDS:
+            raise ValueError("Choose a supported build or test command.")
+        _, root = self.workspace._get(workspace_id)
+        command, runtime_name = COMMANDS[check_name]
+        runtime = runtime_name if self.workspace.sandbox._runtime_root is not None else None
+        job_id = str(uuid.uuid4())
+        now = time.time()
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now),
+            )
+        cancel_event = threading.Event()
+        thread = threading.Thread(
+            target=self._execute, args=(job_id, command, root, runtime, cancel_event),
+            name=f"tomos-coding-{job_id[:8]}", daemon=True,
+        )
+        with self._lock:
+            self._cancel[job_id] = cancel_event
+            self._threads[job_id] = thread
+        thread.start()
+        return self.get(job_id)
+
+    def _execute(self, job_id, command, root: Path, runtime, cancel_event):
+        self._update(job_id, status="running", progress="Starting isolated sandbox execution.", started_at=time.time())
+        try:
+            result = self.workspace.sandbox.run(
+                command, root, timeout=300, runtime=runtime, cancel_event=cancel_event,
+                progress_callback=lambda elapsed: self._update(
+                    job_id, progress=f"Running inside sandbox · {int(elapsed)} seconds elapsed."
+                ),
+            )
+            self._update(job_id, status="succeeded", progress="Check completed successfully.",
+                         stdout=result.stdout[-10000:], stderr=result.stderr[-3000:], finished_at=time.time())
+        except Exception as exc:
+            cancelled = cancel_event.is_set()
+            self._update(job_id, status="cancelled" if cancelled else "failed",
+                         progress="Execution cancelled." if cancelled else "Sandbox check failed.",
+                         error=str(exc)[:3000], finished_at=time.time())
+        finally:
+            with self._lock:
+                self._cancel.pop(job_id, None)
+                self._threads.pop(job_id, None)
+
+    def get(self, job_id: str):
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM coding_jobs WHERE id=?", (job_id,)).fetchone()
+        if row is None:
+            raise ValueError("Coding job not found.")
+        return dict(row)
+
+    def history(self, workspace_id: str, limit: int = 20):
+        self.workspace._get(workspace_id)
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM coding_jobs WHERE workspace_id=? ORDER BY created_at DESC LIMIT ?",
+                (workspace_id, max(1, min(limit, 50))),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def cancel(self, job_id: str):
+        with self._lock:
+            event = self._cancel.get(job_id)
+        job = self.get(job_id)
+        if job["status"] not in {"queued", "running", "cancelling"}:
+            raise ValueError("Only queued or running coding jobs can be cancelled.")
+        if event is None:
+            raise ValueError("This job is no longer attached to an active worker.")
+        event.set()
+        self._update(job_id, status="cancelling", progress="Cancellation requested; stopping sandbox processes.")
+        return self.get(job_id)
