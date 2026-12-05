@@ -14,8 +14,6 @@ import hashlib
 import hmac
 import base64
 import binascii
-import base64
-import binascii
 import stat
 import tempfile
 import platform
@@ -429,7 +427,7 @@ class SandboxRunner:
         except OSError as exc:
             return {"configured": True, "runtimes": [], "reason": str(exc)}
 
-    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None) -> list[str]:
+    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None,\n                 source_read_only: bool = False, output_dir: Path | None = None) -> list[str]:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
         candidate = workspace.absolute()
@@ -461,9 +459,23 @@ class SandboxRunner:
             if certs.exists():
                 command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
         command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-                        "--dir", "/workspace", "--bind", str(workspace), "/workspace",
-                        "--chdir", "/workspace", "--setenv", "HOME", "/tmp",
-                        "--setenv", "TMPDIR", "/tmp", "--setenv", "CI", "1",
+                        "--dir", "/workspace"])
+        if source_read_only:
+            if output_dir is None or output_dir.is_symlink() or not output_dir.is_dir():
+                raise SandboxUnavailable("A separate writable output directory is required.")
+            output = output_dir.absolute()
+            if output == workspace or workspace in output.parents or output in workspace.parents:
+                raise SandboxUnavailable("Source snapshot and writable output must be separate.")
+            command.extend(["--ro-bind", str(workspace), "/workspace/src",
+                            "--bind", str(output), "/workspace/out", "--chdir", "/workspace/src"])
+        else:
+            command.extend(["--bind", str(workspace), "/workspace", "--chdir", "/workspace"])
+        command.extend(["--setenv", "HOME", "/tmp", "--setenv", "TMPDIR", "/tmp",
+                        "--setenv", "CI", "1", "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
+                        "--setenv", "CARGO_TARGET_DIR", "/workspace/out/target" if source_read_only else "/tmp/cargo-target",
+                        "--setenv", "GOCACHE", "/workspace/out/go-cache" if source_read_only else "/tmp/go-cache",
+                        "--setenv", "GOMODCACHE", "/tmp/go-mod-cache",
+                        "--setenv", "npm_config_cache", "/tmp/npm-cache",
                         "--setenv", "PATH", ("/opt/tomos-runtime/bin:/usr/local/bin:/usr/bin:/bin"
                                                    if profile else "/usr/local/bin:/usr/bin:/bin"),
                         "--setenv", "LANG", "C.UTF-8", "--"])
@@ -566,7 +578,7 @@ class SandboxRunner:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
-        command = self._command(argv, workspace, runtime=runtime)
+        command = self._command(argv, workspace, runtime=runtime,\n                                source_read_only=source_read_only, output_dir=output_dir)
         seccomp = self._seccomp_filter()
         if seccomp is not None:
             marker = command.index("--")
