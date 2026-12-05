@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Sequence
 
@@ -573,66 +574,89 @@ class SandboxRunner:
             if required:
                 raise SandboxUnavailable("External audit segment anchoring failed: " + str(exc)[:500]) from exc
 
+    @contextmanager
+    def _audit_lock(self):
+        lock_path = self.audit_path.with_name(self.audit_path.name + ".lock")
+        with lock_path.open("a+b") as lock_stream:
+            if os.name == "nt":
+                import msvcrt
+                lock_stream.seek(0, os.SEEK_END)
+                if lock_stream.tell() == 0:
+                    lock_stream.write(bytes([0]))
+                    lock_stream.flush()
+                lock_stream.seek(0)
+                msvcrt.locking(lock_stream.fileno(), msvcrt.LK_LOCK, 1)
+                try:
+                    yield
+                finally:
+                    lock_stream.seek(0)
+                    msvcrt.locking(lock_stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
+
     def _audit(self, record: dict) -> None:
         try:
-            import fcntl
             key = self._audit_key()
             segment_dir = self.audit_path.parent / "audit-segments"
             segment_dir.mkdir(mode=0o700, exist_ok=True)
-            with self.audit_path.open("a+", encoding="utf-8") as stream:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-                previous_mac = ""
-                for audit_file in self._audit_files():
-                    with audit_file.open("r", encoding="utf-8") as source:
-                        for line_number, line in enumerate(source, start=1):
-                            try:
-                                existing = json.loads(line)
-                                integrity = existing.pop("integrity", None)
-                                if key is None:
-                                    if integrity is not None:
-                                        raise ValueError("Signed audit log requires its HMAC key.")
-                                    continue
-                                if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
-                                    raise ValueError("Unsigned or malformed record in signed audit log.")
-                                if integrity.get("prev") != previous_mac:
-                                    raise ValueError("Sandbox audit hash chain is broken.")
-                                supplied_mac = integrity.get("mac")
-                                expected_mac = hmac.new(
-                                    key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
-                                    hashlib.sha256
-                                ).hexdigest()
-                                if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
-                                    raise ValueError("Sandbox audit record authentication failed.")
-                                previous_mac = supplied_mac
-                            except (ValueError, TypeError, json.JSONDecodeError) as exc:
-                                raise SandboxUnavailable(
-                                    "Sandbox audit integrity verification failed at " +
-                                    audit_file.name + " line " + str(line_number) + "."
-                                ) from exc
-                # Verify the complete chain above before asking the remote service to anchor it.
-                for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
-                    self._anchor_audit_segment(old_segment, key)
-                signed_record = dict(record)
-                if key is not None:
-                    mac = hmac.new(
-                        key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(signed_record),
-                        hashlib.sha256
-                    ).hexdigest()
-                    signed_record["integrity"] = {"alg": "HMAC-SHA256", "prev": previous_mac, "mac": mac}
-                stream.seek(0, os.SEEK_END)
-                stream.write(json.dumps(signed_record, sort_keys=True) + "\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-                self.audit_path.chmod(0o600)
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-            threshold = max(1024, int(os.getenv("TOMOS_AUDIT_ROTATE_BYTES", str(10 * 1024 * 1024))))
-            if self.audit_path.stat().st_size >= threshold:
-                index = len(list(segment_dir.glob("segment-*.jsonl"))) + 1
-                segment = segment_dir / ("segment-" + str(index).zfill(8) + "-" + uuid.uuid4().hex[:8] + ".jsonl")
-                self.audit_path.replace(segment)
-                self.audit_path.touch(mode=0o600)
-                self.audit_path.chmod(0o600)
-                self._anchor_audit_segment(segment, key)
+            with self._audit_lock():
+                with self.audit_path.open("a+", encoding="utf-8") as stream:
+                    previous_mac = ""
+                    for audit_file in self._audit_files():
+                        with audit_file.open("r", encoding="utf-8") as source:
+                            for line_number, line in enumerate(source, start=1):
+                                try:
+                                    existing = json.loads(line)
+                                    integrity = existing.pop("integrity", None)
+                                    if key is None:
+                                        if integrity is not None:
+                                            raise ValueError("Signed audit log requires its HMAC key.")
+                                        continue
+                                    if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
+                                        raise ValueError("Unsigned or malformed record in signed audit log.")
+                                    if integrity.get("prev") != previous_mac:
+                                        raise ValueError("Sandbox audit hash chain is broken.")
+                                    supplied_mac = integrity.get("mac")
+                                    expected_mac = hmac.new(
+                                        key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
+                                        hashlib.sha256
+                                    ).hexdigest()
+                                    if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
+                                        raise ValueError("Sandbox audit record authentication failed.")
+                                    previous_mac = supplied_mac
+                                except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                                    raise SandboxUnavailable(
+                                        "Sandbox audit integrity verification failed at " +
+                                        audit_file.name + " line " + str(line_number) + "."
+                                    ) from exc
+                    # Verify the complete chain above before asking the remote service to anchor it.
+                    for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
+                        self._anchor_audit_segment(old_segment, key)
+                    signed_record = dict(record)
+                    if key is not None:
+                        mac = hmac.new(
+                            key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(signed_record),
+                            hashlib.sha256
+                        ).hexdigest()
+                        signed_record["integrity"] = {"alg": "HMAC-SHA256", "prev": previous_mac, "mac": mac}
+                    stream.seek(0, os.SEEK_END)
+                    stream.write(json.dumps(signed_record, sort_keys=True) + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                    self.audit_path.chmod(0o600)
+                threshold = max(1024, int(os.getenv("TOMOS_AUDIT_ROTATE_BYTES", str(10 * 1024 * 1024))))
+                if self.audit_path.stat().st_size >= threshold:
+                    index = len(list(segment_dir.glob("segment-*.jsonl"))) + 1
+                    segment = segment_dir / ("segment-" + str(index).zfill(8) + "-" + uuid.uuid4().hex[:8] + ".jsonl")
+                    self.audit_path.replace(segment)
+                    self.audit_path.touch(mode=0o600)
+                    self.audit_path.chmod(0o600)
+                    self._anchor_audit_segment(segment, key)
         except SandboxUnavailable:
             raise
         except (OSError, ImportError, ValueError) as exc:
