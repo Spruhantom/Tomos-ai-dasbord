@@ -6,7 +6,7 @@ import re
 import httpx
 
 HF_MODELS_API = "https://huggingface.co/api/models"
-SEARCH_TERMS = ("GGUF", "Qwen GGUF", "Llama GGUF", "Gemma GGUF", "Mistral GGUF")
+SEARCH_TERMS = ("GGUF", "Qwen", "Llama", "Gemma", "Mistral")
 
 
 def _parameter_billions(model_id: str, tags: list[str]) -> float | None:
