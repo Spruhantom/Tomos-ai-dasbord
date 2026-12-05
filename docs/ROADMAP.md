@@ -105,3 +105,6 @@
 - [ ] Tauri Linux application
 - [ ] Packaging and installer
 - [ ] CI builds, tests and release artifacts
+
+## Deferred features
+- [ ] Cloud GPU hiring and remote inference (Vast.ai): intentionally deferred and not part of the enabled application. Keep PR #8 unmerged until this feature is explicitly reconsidered and its conflicts, security review and live deployment checks are completed.
