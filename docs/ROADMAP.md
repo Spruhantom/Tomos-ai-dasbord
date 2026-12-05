@@ -20,6 +20,9 @@
 - [ ] Streaming speech-to-text
 - [x] Optional browser speech synthesis for AI replies with interrupt/cancel
 - [x] Click-to-talk browser dictation with interruption of spoken replies
+- [x] Animated holographic AI core with standby, online, listening and thinking states
+- [x] Dedicated full-screen AI Assistant and Voice Centre cockpit views
+- [x] Live voice activity visualiser, session telemetry and conversation controls
 - [ ] Voice command intent routing with confirmation for consequential actions
 
 ## Milestone 4 — Workflow and agents
