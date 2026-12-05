@@ -127,15 +127,15 @@ class SandboxRunner:
     def _kill_cgroup(job: Path) -> None:
         try:
             (job / "cgroup.kill").write_text("1", encoding="ascii")
-        except OSError:
-            pass
+        except OSError as exc:
+            raise SandboxUnavailable(f"Could not terminate remaining sandbox processes: {exc}") from exc
 
     @staticmethod
     def _remove_cgroup(job: Path) -> None:
         try:
             job.rmdir()
-        except OSError:
-            pass
+        except OSError as exc:
+            raise SandboxUnavailable(f"Could not remove the per-run cgroup: {exc}") from exc
 
     def status(self) -> dict:
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
@@ -237,8 +237,10 @@ class SandboxRunner:
                          "network": "disabled", "cgroup": str(job_cgroup) if job_cgroup else None})
         except SandboxUnavailable:
             if job_cgroup is not None:
-                self._kill_cgroup(job_cgroup)
-                self._remove_cgroup(job_cgroup)
+                try:
+                    self._kill_cgroup(job_cgroup)
+                finally:
+                    self._remove_cgroup(job_cgroup)
             raise
         def child_setup() -> None:
             self._limits()
@@ -272,5 +274,7 @@ class SandboxRunner:
             raise SandboxUnavailable(f"Could not start the sandbox runtime: {exc}") from exc
         finally:
             if job_cgroup is not None:
-                self._kill_cgroup(job_cgroup)
-                self._remove_cgroup(job_cgroup)
+                try:
+                    self._kill_cgroup(job_cgroup)
+                finally:
+                    self._remove_cgroup(job_cgroup)
