@@ -163,7 +163,10 @@ class SandboxRunner:
             "workspace_access": "read-write only",
             "home_and_credentials": "not mounted",
             "resource_limits": {"cpu_seconds": 300, "memory_bytes": 2147483648,
-                                "file_bytes": 268435456, "open_files": 128, "processes": 64},
+                                "file_bytes": 268435456, "open_files": 128, "processes": 64,
+                                "cgroup_cpu_quota": "2 CPUs" if cgroup["available"] else None,
+                                "cgroup_memory_bytes": 2147483648 if cgroup["available"] else None,
+                                "cgroup_processes": 64 if cgroup["available"] else None},
             "reason": reason,
             "runtime_probe": "passed" if available else "failed",
         }
@@ -260,7 +263,7 @@ class SandboxRunner:
                          "status": "timeout", "duration_seconds": round(time.monotonic()-started, 3),
                          "cgroup": str(job_cgroup) if job_cgroup else None})
             raise SandboxUnavailable("Sandbox command timed out and was terminated.") from exc
-        except OSError as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             if job_cgroup is not None:
                 self._kill_cgroup(job_cgroup)
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
