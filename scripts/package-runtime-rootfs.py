@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create a deterministic, signed TomOS runtime manifest for a curated rootfs."""
 from __future__ import annotations
-import argparse, base64, hashlib, json, os, stat, tarfile
+import argparse, base64, gzip, hashlib, json, os, stat, tarfile
 from pathlib import Path
 
 def tree_digest(root: Path) -> str:
@@ -26,16 +26,18 @@ def tree_digest(root: Path) -> str:
     return digest.hexdigest()
 
 def deterministic_tar(root: Path, destination: Path) -> None:
-    with tarfile.open(destination, "w:gz", format=tarfile.PAX_FORMAT) as archive:
-        for path in sorted(root.rglob("*")):
-            info = path.lstat()
-            if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
-                raise ValueError("Unsupported rootfs entry: " + str(path))
-            item = archive.gettarinfo(str(path), arcname=path.relative_to(root.parent).as_posix())
-            item.uid = item.gid = 0; item.uname = item.gname = ""; item.mtime = 0
-            if item.isfile():
-                with path.open("rb") as stream: archive.addfile(item, stream)
-            else: archive.addfile(item)
+    with destination.open("wb") as raw:
+        with gzip.GzipFile(fileobj=raw, mode="wb", filename="", mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w", format=tarfile.PAX_FORMAT) as archive:
+                for path in sorted(root.rglob("*")):
+                    info = path.lstat()
+                    if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                        raise ValueError("Unsupported rootfs entry: " + str(path))
+                    item = archive.gettarinfo(str(path), arcname=path.relative_to(root.parent).as_posix())
+                    item.uid = item.gid = 0; item.uname = item.gname = ""; item.mtime = 0
+                    if item.isfile():
+                        with path.open("rb") as stream: archive.addfile(item, stream)
+                    else: archive.addfile(item)
 
 def main():
     parser = argparse.ArgumentParser()
