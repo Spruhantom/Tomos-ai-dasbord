@@ -127,7 +127,8 @@ class CodingJobManager:
         self._update(job_id, status="running", progress="Starting isolated sandbox execution.", started_at=time.time())
         try:
             result = self.workspace.sandbox.run(
-                command, snapshot, timeout=300, runtime=runtime, cancel_event=cancel_event,\n                source_read_only=True, output_dir=output_dir,
+                command, snapshot, timeout=300, runtime=runtime, cancel_event=cancel_event,
+                source_read_only=True, output_dir=output_dir,
                 progress_callback=lambda elapsed: self._update(
                     job_id, progress=f"Running inside sandbox · {int(elapsed)} seconds elapsed."
                 ),
