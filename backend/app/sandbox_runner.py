@@ -578,6 +578,7 @@ class SandboxRunner:
     def _audit_lock(self):
         lock_path = self.audit_path.with_name(self.audit_path.name + ".lock")
         with lock_path.open("a+b") as lock_stream:
+            lock_path.chmod(0o600)
             if os.name == "nt":
                 import msvcrt
                 lock_stream.seek(0, os.SEEK_END)
