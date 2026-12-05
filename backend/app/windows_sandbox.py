@@ -31,6 +31,17 @@ class WindowsSandboxRunner:
         output_dir = output_dir.resolve(strict=True)
         if not workspace.is_dir() or not output_dir.is_dir() or workspace == output_dir:
             raise WindowsSandboxUnavailable("Source and output directories must be separate directories.")
+        # Mandatory integrity labels make the source tree no-write-up for a low-integrity token
+        # while explicitly granting the output tree a low-integrity write boundary.
+        for path, level in ((workspace, "M"), (output_dir, "L")):
+            try:
+                result = subprocess.run(["icacls", str(path), "/setintegritylevel",
+                                         "(OI)(CI)" + level, "/T", "/C"],
+                                        capture_output=True, text=True, timeout=30, shell=False)
+                if result.returncode != 0:
+                    raise OSError((result.stderr or result.stdout)[-1000:])
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise WindowsSandboxUnavailable("Could not establish Windows source/output integrity labels: " + str(exc)) from exc
         return self._run_restricted(list(argv), workspace, output_dir, max(1, min(timeout, 300)))
 
     def _run_restricted(self, argv, workspace, output_dir, timeout):
