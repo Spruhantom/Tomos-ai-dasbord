@@ -701,13 +701,22 @@ class SandboxRunner:
             except Exception:
                 snapshot_context.cleanup()
                 raise
-        command = self._command(argv, execution_workspace, runtime=runtime)
+        try:
+            command = self._command(argv, execution_workspace, runtime=runtime)
+        except Exception:
+            if snapshot_context is not None:
+                snapshot_context.cleanup()
+            raise
         if read_only_source:
             marker = command.index("--")
             workspace_marker = command.index("--bind", 0, marker)
-            command[workspace_marker:workspace_marker + 2] = ["--ro-bind", str(execution_workspace), "/workspace"]
-            command[workspace_marker + 2:workspace_marker + 2] = ["--bind", str(output), "/output"]
-        seccomp = self._seccomp_filter()
+            command[workspace_marker:workspace_marker + 3] = ["--ro-bind", str(execution_workspace), "/workspace", "--dir", "/output", "--bind", str(output), "/output"]
+        try:
+            seccomp = self._seccomp_filter()
+        except Exception:
+            if snapshot_context is not None:
+                snapshot_context.cleanup()
+            raise
         if seccomp is not None:
             marker = command.index("--")
             command[marker:marker] = ["--seccomp", str(seccomp.fileno())]
