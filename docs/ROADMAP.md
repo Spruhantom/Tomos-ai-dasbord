@@ -109,7 +109,12 @@
 - [x] Add optional delegated cgroup v2 per-execution memory, CPU and PID quotas; support mandatory cgroup mode
 - [x] Add opt-in real bubblewrap/seccomp integration tests to Linux CI (skips when runner namespace policy prevents execution)
 - [x] Add optional libseccomp deny-list filtering applied by bubblewrap after namespace setup
-- [x] Add curated executable runtime profiles with manifest validation and read-only mounts\n- [x] Require deterministic SHA-256 tree digests for full rootfs profiles; reject mismatches, symlinks and special files\n- [x] Verify full rootfs manifests with trusted Ed25519 public keys before mounting\n- [ ] Build, provenance-check and sign curated per-tool root-filesystem images; add cross-platform isolation before generated skill execution
+- [x] Add curated executable runtime profiles with manifest validation and read-only mounts\n- [x] Require deterministic SHA-256 tree digests for full rootfs profiles; reject mismatches, symlinks and special files\n- [x] Verify full rootfs manifests with trusted Ed25519 public keys before mounting\n- [x] Add digest-pinned curated OCI runtime image build workflow, deterministic rootfs hashing, SLSA v1 provenance statements and GitHub build attestations; require trusted builder IDs and offline Ed25519 manifest signing before installation
+- [x] Add HMAC audit segment rotation, checkpoint chaining, size-based automatic rotation and optional HTTPS external anchoring
+- [x] Run coding checks from bounded read-only source snapshots with a separate writable output mount
+- [x] Add opt-in Windows restricted-token and Job Object sandbox runner; Windows networking remains unisolated
+- [ ] Verify GitHub build attestations cryptographically on the runtime host and compare clean independent builds before claiming reproducibility
+- [ ] Add Windows network isolation and macOS sandbox support before generated skill execution
 - [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
 - [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
 - [ ] Add private-repository credential onboarding and fine-grained GitHub App permissions
