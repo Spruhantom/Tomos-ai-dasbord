@@ -116,6 +116,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     catch(e){setNotice(e instanceof Error?e.message:'Could not cancel job.');}
   };
   const retryJob=async(jobId:string)=>{
+    if(!window.confirm('Retry this previously approved build/test command inside the sandbox?'))return;
     try{
       const result=await request('/api/coding/jobs/'+jobId+'/retry',{method:'POST',body:JSON.stringify({approved:true})});
       setJob(result);setNotice('Retry started with explicit approval.');
