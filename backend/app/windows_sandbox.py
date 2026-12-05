@@ -92,6 +92,8 @@ class WindowsSandboxRunner:
         snapshot = Path(snapshot_context.name) / "source"
         process_info = None
         job = None
+        audit_runner = None
+        audit_started = False
         stdout_file = tempfile.NamedTemporaryFile(prefix="tomos-win-out-", delete=False)
         stderr_file = tempfile.NamedTemporaryFile(prefix="tomos-win-err-", delete=False)
         stdout_path, stderr_path = Path(stdout_file.name), Path(stderr_file.name)
@@ -175,12 +177,25 @@ class WindowsSandboxRunner:
             for handle in handles:
                 handle.Close()
             handles.clear()
-            return subprocess.CompletedProcess(list(argv), exit_code,
+            result = subprocess.CompletedProcess(list(argv), exit_code,
                 stdout_path.read_text(encoding="utf-8", errors="replace"),
                 stderr_path.read_text(encoding="utf-8", errors="replace"))
-        except WindowsSandboxUnavailable:
+            audit_runner._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(source),
+                                 "runtime": runtime, "platform": "windows", "status": "finished",
+                                 "returncode": exit_code})
+            audit_started = False
+            return result
+        except WindowsSandboxUnavailable as exc:
+            if audit_runner is not None and audit_started:
+                audit_runner._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(source),
+                                     "runtime": runtime, "platform": "windows", "status": "failed",
+                                     "error": str(exc)[:1000]})
             raise
         except Exception as exc:
+            if audit_runner is not None and audit_started:
+                audit_runner._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(source),
+                                     "runtime": runtime, "platform": "windows", "status": "failed",
+                                     "error": str(exc)[:1000]})
             raise WindowsSandboxUnavailable("Windows restricted-token execution failed closed: " + str(exc)) from exc
         finally:
             for handle in handles:
