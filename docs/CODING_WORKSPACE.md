@@ -4,6 +4,8 @@ The Coding Workspace is a core TomOS dashboard feature. It connects a GitHub rep
 
 ## Current capabilities
 
+This feature is part of the core TomOS product, not a paid add-on or optional extension.
+
 - Clone a GitHub HTTPS repository into the backend's local workspace directory.
 - Browse repository files and read bounded UTF-8 source files.
 - Select up to eight files (40 KB combined) as model context.
