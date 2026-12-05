@@ -4,7 +4,9 @@ import { Activity, Boxes, BrainCircuit, Check, RefreshCw, Sparkles, Download, Ex
 type Model = { id: string; owned_by?: string };
 type Provider = { id: string; name: string; connected: boolean; models: Model[]; error?: string | null };
 type Hardware = { ram_gb: number; vram_gb: number | null; cpu_cores: number; gpu_name: string; cpu_name: string; platform: string };
-type Recommendation = { id: string; url: string; downloads: number; likes: number; parameters_b: number; quantisation: string; estimated_memory_gb: number; fit: string; score: number; gated: boolean };\ntype ModelFile = { filename: string; size_bytes: number | null; sha256: string | null; download_url: string };\ntype DownloadRecord = { id: string; model_id: string; filename: string; status: string; downloaded_bytes?: number; total_bytes?: number | null; progress?: number | null; error?: string | null; path?: string; size_bytes?: number };
+type Recommendation = { id: string; url: string; downloads: number; likes: number; parameters_b: number; quantisation: string; estimated_memory_gb: number; fit: string; score: number; gated: boolean };
+type ModelFile = { filename: string; size_bytes: number | null; sha256: string | null; download_url: string };
+type DownloadRecord = { id: string; model_id: string; filename: string; status: string; downloaded_bytes?: number; total_bytes?: number | null; progress?: number | null; error?: string | null; path?: string; size_bytes?: number };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
 export default function ModelsPanel() {
