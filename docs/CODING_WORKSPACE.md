@@ -18,6 +18,8 @@ This feature is part of the core TomOS product, not a paid add-on or optional ex
 - Ask the selected model to review the current Git diff.
 - Use specialist-agent handoffs for research, architecture and QA/security review.
 - Display the sandbox readiness and execution boundary in the Coding Workspace.
+- Run approved checks as background jobs with live progress, cancellation and persistent recent-task history.
+- Stream job-state changes through the coding-job events API; interrupted tasks are retained in history after a backend restart.
 
 ## Configuration
 
@@ -36,7 +38,7 @@ TomOS does not expose an unrestricted shell in this implementation. It supports 
 - `cargo test`
 - `go test ./...`
 
-These commands still execute code defined by the connected repository, so only run checks for repositories you trust. Every approved check is routed through the Linux bubblewrap runner. The runner is opt-in (`TOMOS_SANDBOX_ENABLED=1`), probes namespace availability, disables networking, mounts only the selected workspace writable, uses a private temporary directory, applies process resource limits and writes an audit record before launching the command. If the sandbox is disabled, unavailable or cannot write its audit log, execution fails closed; there is no host-execution fallback. The runtime is Linux-only. The status endpoint `GET /api/coding/sandbox` reports whether the runtime is ready. See [Sandbox Security](SECURITY_SANDBOX.md) for the threat boundary and limitations.
+These commands still execute code defined by the connected repository, so only run checks for repositories you trust. Every approved check is routed through the Linux bubblewrap runner. The runner is opt-in (`TOMOS_SANDBOX_ENABLED=1`), probes namespace availability, disables networking, mounts only the selected workspace writable, uses a private temporary directory, applies process resource limits and writes an audit record before launching the command. If the sandbox is disabled, unavailable or cannot write its audit log, execution fails closed; there is no host-execution fallback. The runtime is Linux-only. The status endpoint `GET /api/coding/sandbox` reports cgroup, seccomp and curated runtime readiness. If `TOMOS_RUNTIME_ROOT` is configured, each approved check selects its matching `python`, `node`, `rust` or `go` profile and runs the manifest-mapped executable from a read-only runtime mount. Profiles are executable overlays rather than hermetic root filesystems; host system libraries remain read-only mounts. When libseccomp is present, bubblewrap installs a conservative deny-list filter; set `TOMOS_SECCOMP_REQUIRED=1` to refuse execution without it. Set `TOMOS_CGROUP_REQUIRED=1` to require delegated cgroup v2 limits. See [Sandbox Security](SECURITY_SANDBOX.md) for the threat boundary and limitations.
 
 Model-generated changes are returned as complete file replacements. Applying changes requires explicit approval and creates a backup outside the Git working tree. Review the Git diff and run tests before committing. Branch creation, commits, pushes and pull-request creation each require a separate explicit approval. TomOS never merges a pull request automatically.
 
@@ -47,8 +49,8 @@ REA (Reverse Engineer Anything) is currently **disabled** in the Coding Workspac
 ## Known limitations
 
 - Coding plans are currently generated in bounded model requests, not an unrestricted long-running autonomous tool loop.
-- Specialist handoffs are available for research, architecture and QA/security review; live task streaming, cancellation, resumable sessions and persistent task history remain roadmap items.
-- The sandbox is an initial Linux containment layer, not a formally verified security boundary. It does not yet include seccomp syscall filtering, cgroup-enforced memory/PID quotas, curated runtime images, or cross-platform isolation. `RLIMIT_NPROC` is a per-UID limit and is not a strong per-job process quota.
+- Specialist handoffs are available for research, architecture and QA/security review. Approved checks now run as cancellable background jobs with live status/progress, SSE updates and persistent SQLite history; interrupted jobs are not automatically resumed after a restart.
+- The sandbox is an initial Linux containment layer, not a formally verified security boundary. It includes an optional libseccomp deny-list and optional delegated cgroup v2 quotas. Curated executable profiles are not yet hermetic root-filesystem images. `RLIMIT_NPROC` is a per-UID limit and is not a strong per-job process quota.
 - File browsing is intentionally bounded and excludes common dependency/build directories.
 - The current UI presents complete-file proposals; per-hunk diff approval is planned.
 - Rollback restores the files changed by the selected plan; it does not reverse unrelated user edits, commits or external side effects.
