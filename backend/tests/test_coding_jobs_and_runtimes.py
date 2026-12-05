@@ -103,3 +103,30 @@ def test_required_seccomp_fails_closed_without_library(tmp_path, monkeypatch):
     monkeypatch.setattr("app.sandbox_runner.ctypes.CDLL", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("missing")))
     with pytest.raises(SandboxUnavailable, match="libseccomp"):
         runner._seccomp_filter()
+
+
+def test_curated_runtime_can_use_a_full_read_only_rootfs(tmp_path, monkeypatch):
+    from app.sandbox_runner import SandboxRunner
+
+    root = tmp_path / "runtimes"
+    image = root / "python"
+    rootfs = image / "rootfs"
+    for directory in ("proc", "dev", "tmp", "usr/bin"):
+        (rootfs / directory).mkdir(parents=True, exist_ok=True)
+    executable = rootfs / "usr/bin/python3"
+    executable.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    executable.chmod(0o755)
+    (image / "runtime.json").write_text(json.dumps({
+        "name": "python", "version": "3.12", "rootfs": "rootfs",
+        "executables": {"python": "usr/bin/python3"}
+    }), encoding="utf-8")
+    monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
+    runner = SandboxRunner(tmp_path / "data")
+    runner._bwrap = "/usr/bin/bwrap"
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    command = runner._command(["python", "-V"], workspace, runtime="python")
+    assert ["--ro-bind", str(rootfs), "/"] == command[command.index("--ro-bind"):command.index("--ro-bind") + 3]
+    assert "/usr/bin/python3" in command
+    assert "/usr", "/usr" not in command
