@@ -3,6 +3,27 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
+
+def _attach_test_provenance(image, manifest, builder_id="https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main"):
+    import hashlib
+    import json
+
+    statement = {
+        "_type": "https://in-toto.io/Statement/v1",
+        "subject": [{"name": manifest["name"] + "/rootfs",
+                     "digest": {"sha256": manifest["rootfs_sha256"]}}],
+        "predicateType": "https://slsa.dev/provenance/v1",
+        "predicate": {"buildDefinition": {"buildType": "https://tomos.dev/runtime-image/v1",
+                      "externalParameters": {"baseImage": "example@sha256:" + "a" * 64},
+                      "resolvedDependencies": []},
+                      "runDetails": {"builder": {"id": builder_id}}},
+    }
+    raw = json.dumps(statement, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    (image / "provenance.json").write_bytes(raw)
+    manifest["provenance"] = "provenance.json"
+    manifest["provenance_sha256"] = hashlib.sha256(raw).hexdigest()
+    manifest["builder_id"] = builder_id
+
 import pytest
 
 from app.coding_jobs import CodingJobManager
@@ -130,6 +151,8 @@ def test_curated_runtime_can_use_a_full_read_only_rootfs(tmp_path, monkeypatch):
         "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs),
         "executables": {"python": "usr/bin/python3"}
     }
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main")
+    _attach_test_provenance(image, manifest)
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     manifest["signature"] = base64.b64encode(private_key.sign(payload)).decode()
     (image / "runtime.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -247,6 +270,8 @@ def test_full_rootfs_digest_rejects_tampering(tmp_path, monkeypatch):
         "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs),
         "executables": {"python": "usr/bin/python3"}
     }
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main")
+    _attach_test_provenance(image, manifest)
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     manifest["signature"] = base64.b64encode(private_key.sign(payload)).decode()
     (image / "runtime.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -279,7 +304,10 @@ def test_full_rootfs_requires_digest_and_rejects_symlinks(tmp_path, monkeypatch)
     monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
     runner = SandboxRunner(tmp_path / "data")
 
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main")
+
     def write_signed(manifest):
+        _attach_test_provenance(image, manifest)
         payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
         signed = dict(manifest)
         signed["signature"] = base64.b64encode(private_key.sign(payload)).decode()
@@ -293,7 +321,7 @@ def test_full_rootfs_requires_digest_and_rejects_symlinks(tmp_path, monkeypatch)
     with pytest.raises(SandboxUnavailable, match="rootfs_sha256"):
         runner._runtime_profile("python")
 
-    (rootfs / "usr/bin/linked-python").symlink_to(executable)
+    (rootfs / "usr/bin/linked-python").symlink_to("../../../../etc/passwd")
     linked_manifest = {
         "name": "python", "rootfs": "rootfs", "rootfs_sha256": "0" * 64,
         "executables": {"python": "usr/bin/python3"}
@@ -327,6 +355,8 @@ def test_full_rootfs_requires_trusted_ed25519_signature(tmp_path, monkeypatch):
         "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs),
         "executables": {"python": "usr/bin/python3"}
     }
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main")
+    _attach_test_provenance(image, manifest)
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     manifest["signature"] = base64.b64encode(private_key.sign(payload)).decode()
     (image / "runtime.json").write_text(json.dumps(manifest), encoding="utf-8")
@@ -363,6 +393,8 @@ def test_full_rootfs_rejects_manifest_tampering_after_signing(tmp_path, monkeypa
         "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs),
         "executables": {"python": "usr/bin/python3"}
     }
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_BUILDERS", "https://github.com/Spruhantom/Tomos-ai-dasbord/.github/workflows/runtime-images.yml@refs/heads/main")
+    _attach_test_provenance(image, manifest)
     payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     manifest["signature"] = base64.b64encode(private_key.sign(payload)).decode()
     manifest["version"] = "3.13"
