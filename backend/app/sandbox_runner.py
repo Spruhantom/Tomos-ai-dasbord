@@ -455,7 +455,7 @@ class SandboxRunner:
                             try:
                                 os.killpg(process.pid, signal.SIGKILL)
                             except ProcessLookupError:
-                                pass
+                                process.kill()
                         process.communicate()
                         status = "cancelled" if cancelled else "timeout"
                         self._audit({"timestamp": time.time(), "argv": list(argv),
@@ -479,12 +479,24 @@ class SandboxRunner:
                     try:
                         os.killpg(process.pid, signal.SIGKILL)
                     except ProcessLookupError:
-                        pass
+                        process.kill()
                 process.communicate()
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "status": "launch_error", "error": str(exc)[:1000],
                          "cgroup": str(job_cgroup) if job_cgroup else None})
             raise SandboxUnavailable(f"Could not start the sandbox runtime: {exc}") from exc
+        except Exception:
+            if process is not None and process.poll() is None:
+                if job_cgroup is not None:
+                    self._kill_cgroup(job_cgroup)
+                else:
+                    import signal
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        process.kill()
+                process.communicate()
+            raise
         finally:
             if job_cgroup is not None:
                 try:
