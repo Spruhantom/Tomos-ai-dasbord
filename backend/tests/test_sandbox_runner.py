@@ -294,3 +294,40 @@ def test_source_snapshot_rejects_output_nested_in_source(tmp_path, monkeypatch):
     output = workspace / "output"
     with pytest.raises(SandboxUnavailable, match="separate"):
         runner.run(["pytest"], workspace, read_only_source=True, output_dir=output)
+
+
+def test_signed_audit_rotation_creates_linked_checkpoint(tmp_path, monkeypatch):
+    import base64
+    import json
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"r" * 32).decode())
+    monkeypatch.delenv("TOMOS_AUDIT_ANCHOR_URL", raising=False)
+    monkeypatch.delenv("TOMOS_AUDIT_ANCHOR_REQUIRED", raising=False)
+    runner = SandboxRunner(tmp_path)
+    runner._audit({"event": "run", "status": "finished"})
+    result = runner.rotate_audit_log()
+    assert result["rotated"] is True
+    assert result["anchored"] is False
+    checkpoint = json.loads(runner.audit_path.read_text(encoding="utf-8"))
+    assert checkpoint["event"] == "segment_checkpoint"
+    assert checkpoint["previous_segment_sha256"] == result["segment_sha256"]
+    assert list(tmp_path.glob("sandbox-audit.*.jsonl"))
+
+
+def test_required_external_anchor_failure_does_not_rotate(tmp_path, monkeypatch):
+    import base64
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"r" * 32).decode())
+    monkeypatch.setenv("TOMOS_AUDIT_ANCHOR_URL", "https://anchor.example.invalid/segments")
+    monkeypatch.setenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "1")
+    runner = SandboxRunner(tmp_path)
+    runner._audit({"event": "run"})
+    before = runner.audit_path.read_bytes()
+
+    def fail_anchor(*args, **kwargs):
+        raise OSError("offline")
+
+    monkeypatch.setattr("urllib.request.urlopen", fail_anchor)
+    with pytest.raises(SandboxUnavailable, match="anchoring failed"):
+        runner.rotate_audit_log()
+    assert runner.audit_path.read_bytes() == before
