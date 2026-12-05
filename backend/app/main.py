@@ -287,7 +287,8 @@ async def suggest_memories(request: MemorySuggestionRequest) -> dict:
     return {"suggestions": suggestions, "saved_automatically": False}
 
 
-\n# Backwards-compatible LM Studio endpoints for existing clients.
+
+# Backwards-compatible LM Studio endpoints for existing clients.
 @app.get("/api/providers/lm-studio/status")
 async def lm_studio_status() -> dict:
     try:
