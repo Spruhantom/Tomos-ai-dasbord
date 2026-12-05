@@ -44,6 +44,7 @@ def build_onstart_script() -> str:
     # The model URL is supplied as an environment variable, never interpolated into shell code.
     return """#!/bin/bash
 set -euo pipefail
+command -v curl >/dev/null 2>&1 || (apt-get update && apt-get install -y curl ca-certificates)
 mkdir -p /workspace/tomos
 curl --fail --location --retry 5 --retry-all-errors --output /workspace/tomos/model.gguf "$TOMOS_MODEL_URL"
 nohup llama-server --model /workspace/tomos/model.gguf --host 127.0.0.1 --port 8000 --api-key "$TOMOS_API_KEY" --alias tomos-cloud-model --n-gpu-layers 99 --ctx-size 8192 > /workspace/tomos/llama-server.log 2>&1 &
