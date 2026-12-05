@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 import asyncio
 import json
 import time
+from app.model_recommender import recommend_huggingface_models
 
 from app.providers.base import ProviderError
 from app.providers.lm_studio import LMStudioError, LMStudioProvider
@@ -61,6 +62,28 @@ async def providers_status() -> dict:
             results.append({"id": provider_id, "name": names[provider_id], "connected": False,
                             "models": [], "error": str(exc)})
     return {"providers": results}
+
+
+
+
+class HardwareProfile(BaseModel):
+    ram_gb: float = Field(gt=0, le=2048)
+    vram_gb: float | None = Field(default=None, ge=0, le=2048)
+    cpu_cores: int = Field(gt=0, le=1024)
+    gpu_name: str = Field(default="Unknown GPU", max_length=200)
+    cpu_name: str = Field(default="Unknown CPU", max_length=200)
+    platform: str = Field(default="Unknown", max_length=100)
+
+
+@app.post("/api/models/recommend")
+async def recommend_models(profile: HardwareProfile) -> dict:
+    """Search public Hugging Face GGUF models and rank them for this machine."""
+    try:
+        recommendations = await recommend_huggingface_models(profile.model_dump())
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Hugging Face model search failed: {exc}") from exc
+    return {"hardware": profile.model_dump(), "recommendations": recommendations,
+            "source": "Hugging Face Hub", "note": "Memory figures are estimates; actual performance depends on context length, runtime, quantisation and other applications."}
 
 
 @app.post("/api/chat/stream")
