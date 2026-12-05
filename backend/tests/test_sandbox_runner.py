@@ -175,3 +175,18 @@ def test_cgroup_rejects_missing_controllers(tmp_path, monkeypatch):
     info = runner._cgroup_info()
     assert info["available"] is False
     assert "pids" in info["reason"]
+
+
+def test_cgroup_kill_failure_is_not_silently_ignored(tmp_path):
+    job = tmp_path / "job"
+    job.mkdir()
+    with pytest.raises(SandboxUnavailable, match="terminate remaining"):
+        SandboxRunner._kill_cgroup(job)
+
+
+def test_cgroup_cleanup_failure_is_reported(tmp_path):
+    job = tmp_path / "job"
+    job.mkdir()
+    (job / "still-running").write_text("process", encoding="ascii")
+    with pytest.raises(SandboxUnavailable, match="remove the per-run cgroup"):
+        SandboxRunner._remove_cgroup(job)
