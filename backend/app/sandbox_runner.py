@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import os
 import platform
-import resource
 import shutil
 import subprocess
 import time
@@ -80,6 +79,7 @@ class SandboxRunner:
 
     @staticmethod
     def _limits() -> None:
+        import resource
         resource.setrlimit(resource.RLIMIT_CPU, (300, 300))
         resource.setrlimit(resource.RLIMIT_AS, (2 * 1024**3, 2 * 1024**3))
         resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024**2, 256 * 1024**2))
