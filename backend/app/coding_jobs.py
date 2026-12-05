@@ -113,8 +113,10 @@ class CodingJobManager:
             return
         self._update(job_id, status="running", progress="Starting isolated sandbox execution.", started_at=time.time())
         try:
+            output_dir = root.parent / ".tomos-output" / job_id
             result = self.workspace.sandbox.run(
                 command, root, timeout=300, runtime=runtime, cancel_event=cancel_event,
+                read_only_source=True, output_dir=output_dir,
                 progress_callback=lambda elapsed: self._update(
                     job_id, progress=f"Running inside sandbox · {int(elapsed)} seconds elapsed."
                 ),
