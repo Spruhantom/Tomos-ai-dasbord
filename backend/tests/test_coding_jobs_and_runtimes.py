@@ -223,7 +223,7 @@ def test_job_manager_limits_concurrency_and_one_job_per_workspace(tmp_path):
     release = threading.Event()
 
     class BlockingSandbox(FakeSandbox):
-        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None, read_only_source=False, output_dir=None):
             release.wait(2)
             return subprocess.CompletedProcess(command, 0, "done", "")
 
