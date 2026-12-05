@@ -331,3 +331,15 @@ def test_required_external_anchor_failure_does_not_rotate(tmp_path, monkeypatch)
     with pytest.raises(SandboxUnavailable, match="anchoring failed"):
         runner.rotate_audit_log()
     assert runner.audit_path.read_bytes() == before
+
+
+def test_audit_log_rotates_automatically_at_configured_size(tmp_path, monkeypatch):
+    import base64
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"z" * 32).decode())
+    monkeypatch.setenv("TOMOS_AUDIT_MAX_BYTES", "1024")
+    runner = SandboxRunner(tmp_path)
+    runner._audit({"event": "large", "payload": "x" * 1200})
+    runner._audit({"event": "after-rotation"})
+    assert list(tmp_path.glob("sandbox-audit.*.jsonl"))
+    assert "segment_checkpoint" in runner.audit_path.read_text(encoding="utf-8")
