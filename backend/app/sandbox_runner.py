@@ -33,11 +33,42 @@ class SandboxRunner:
         except OSError:
             pass
         self._bwrap = shutil.which("bwrap")
+        self._probe_cache: bool | None = None
+        self._probe_reason: str | None = None
+
+    def _probe_runtime(self) -> bool:
+        """Verify that bwrap can actually create the required namespaces."""
+        if self._probe_cache is not None:
+            return self._probe_cache
+        if platform.system() != "Linux" or not self._bwrap:
+            self._probe_reason = "Bubblewrap is not installed on this Linux host."
+            self._probe_cache = False
+            return False
+        probe = [self._bwrap, "--die-with-parent", "--new-session", "--unshare-all",
+                 "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin",
+                 "--proc", "/proc", "--dev", "/dev", "--", "/bin/true"]
+        try:
+            result = subprocess.run(probe, cwd="/", env={"PATH": "/usr/bin:/bin"},
+                                    text=True, capture_output=True, timeout=5, shell=False)
+            self._probe_cache = result.returncode == 0
+            if not self._probe_cache:
+                detail = (result.stderr or result.stdout or "namespace probe failed").strip()
+                self._probe_reason = detail[-1000:]
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            self._probe_cache = False
+            self._probe_reason = f"Bubblewrap namespace probe failed: {exc}"
+        return self._probe_cache
 
     def status(self) -> dict:
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         linux = platform.system() == "Linux"
-        available = bool(linux and self._bwrap)
+        available = bool(linux and self._probe_runtime())
+        reason = None if enabled and available else (
+            "Enable with TOMOS_SANDBOX_ENABLED=1 after bubblewrap namespace support passes its runtime probe."
+            if linux and not enabled and available else
+            (self._probe_reason or "Bubblewrap namespace support is unavailable.")
+            if linux else "The initial sandbox runner supports Linux only; execution is disabled."
+        )
         return {
             "enabled": enabled,
             "available": available,
@@ -49,17 +80,22 @@ class SandboxRunner:
             "home_and_credentials": "not mounted",
             "resource_limits": {"cpu_seconds": 300, "memory_bytes": 2147483648,
                                 "file_bytes": 268435456, "open_files": 128, "processes": 64},
-            "reason": None if enabled and available else (
-                "Enable with TOMOS_SANDBOX_ENABLED=1 and install bubblewrap on Linux."
-                if linux else "The initial sandbox runner supports Linux only; execution is disabled."
-            ),
+            "reason": reason,
+            "runtime_probe": "passed" if available else "failed",
         }
 
     def _command(self, argv: Sequence[str], workspace: Path) -> list[str]:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
-        if not workspace.is_dir() or workspace.is_symlink():
+        candidate = workspace.absolute()
+        current = Path(candidate.anchor)
+        for part in candidate.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                raise SandboxUnavailable("Workspace paths containing symbolic links are not supported.")
+        if not candidate.is_dir():
             raise SandboxUnavailable("Workspace directory is unavailable.")
+        workspace = candidate
         command = [self._bwrap, "--die-with-parent", "--new-session", "--unshare-all",
                    "--clearenv", "--ro-bind", "/usr", "/usr"]
         for source in ("/bin", "/sbin", "/lib", "/lib64"):
@@ -100,10 +136,10 @@ class SandboxRunner:
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
-            raise SandboxUnavailable(state["reason"] or "Sandbox runtime is unavailable.")
+            raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
-        command = self._command(argv, workspace.resolve())
+        command = self._command(argv, workspace)
         started = time.monotonic()
         try:
             result = subprocess.run(
@@ -111,7 +147,7 @@ class SandboxRunner:
                 text=True, capture_output=True, timeout=timeout, shell=False,
                 preexec_fn=self._limits,
             )
-            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.resolve()),
+            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "returncode": result.returncode, "duration_seconds": round(time.monotonic()-started, 3),
                          "network": "disabled"})
             if result.returncode:
@@ -121,3 +157,7 @@ class SandboxRunner:
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.resolve()),
                          "status": "timeout", "duration_seconds": round(time.monotonic()-started, 3)})
             raise SandboxUnavailable("Sandbox command timed out and was terminated.") from exc
+        except OSError as exc:
+            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
+                         "status": "launch_error", "error": str(exc)[:1000]})
+            raise SandboxUnavailable(f"Could not start the sandbox runtime: {exc}") from exc

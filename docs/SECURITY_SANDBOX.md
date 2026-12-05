@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-The first sandbox runner is Linux-only and uses bubblewrap (bwrap). It is deliberately disabled unless the backend process is configured with TOMOS_SANDBOX_ENABLED=1 and bubblewrap is installed. The status endpoint is GET /api/coding/sandbox.
+The first sandbox runner is Linux-only and uses bubblewrap (bwrap). It is deliberately disabled unless the backend process is configured with TOMOS_SANDBOX_ENABLED=1, bubblewrap is installed, and a runtime probe confirms that the host can create the required namespaces. The probe is cached for the lifetime of the backend process. The status endpoint is GET /api/coding/sandbox and reports whether the runtime probe passed.
 
 Approved coding-workspace checks are routed through this runner. If the runtime is disabled, unavailable, or cannot start, the check fails closed; it never falls back to host execution. The existing REA process integration is temporarily disabled until it can use the same boundary.
 
@@ -23,4 +23,4 @@ Install bubblewrap using the operating system package manager, then set TOMOS_SA
 
 ## Known limitations and next hardening
 
-This is an initial containment layer, not a claim of a formally verified sandbox. Bubblewrap availability does not prove that user namespaces are permitted or that the host kernel is uncompromised. The runner does not yet provide seccomp syscall filtering, cgroup-enforced memory/PID quotas, a curated per-tool runtime image, read-only source mounts with a separate output directory, signed audit records, or a cross-platform Windows sandbox. Address these before enabling arbitrary generated skill execution. Skill execution remains disabled: this runner currently serves explicitly approved coding checks only. REA is disabled until integrated and tested inside the same boundary.
+This is an initial containment layer, not a claim of a formally verified sandbox. The runtime probe verifies that bubblewrap can launch a minimal process with the requested namespaces, but it does not prove that the host kernel is uncompromised or that every future sandbox invocation will succeed. The runner does not yet provide seccomp syscall filtering, cgroup-enforced memory/PID quotas, a curated per-tool runtime image, read-only source mounts with a separate output directory, signed audit records, or a cross-platform Windows sandbox. Address these before enabling arbitrary generated skill execution. Skill execution remains disabled: this runner currently serves explicitly approved coding checks only. REA is disabled until integrated and tested inside the same boundary.

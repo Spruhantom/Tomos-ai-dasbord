@@ -50,3 +50,59 @@ def test_sandbox_command_disables_network_and_limits_mounts(tmp_path, monkeypatc
     assert "/home" not in command
     assert command[-2:] == ["pytest", "-q"]
     assert command[-3] == "--"
+
+
+def test_runtime_probe_rejects_unavailable_user_namespaces(tmp_path, monkeypatch):
+    import subprocess
+
+    monkeypatch.setenv("TOMOS_SANDBOX_ENABLED", "1")
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    runner._probe_cache = None
+
+    def failed_probe(*args, **kwargs):
+        return subprocess.CompletedProcess(args[0], 1, "", "user namespaces are disabled")
+
+    monkeypatch.setattr("app.sandbox_runner.subprocess.run", failed_probe)
+    status = runner.status()
+    assert status["available"] is False
+    assert status["ready"] is False
+    assert status["runtime_probe"] == "failed"
+    assert "user namespaces are disabled" in status["reason"]
+
+
+def test_runtime_probe_is_cached(tmp_path, monkeypatch):
+    import subprocess
+
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    calls = []
+
+    def successful_probe(*args, **kwargs):
+        calls.append(args[0])
+        return subprocess.CompletedProcess(args[0], 0, "", "")
+
+    monkeypatch.setattr("app.sandbox_runner.subprocess.run", successful_probe)
+    assert runner._probe_runtime() is True
+    assert runner._probe_runtime() is True
+    assert len(calls) == 1
+
+
+def test_workspace_symlink_is_rejected_before_resolving(tmp_path):
+    runner = SandboxRunner(tmp_path)
+    target = tmp_path / "real-workspace"
+    target.mkdir()
+    link = tmp_path / "workspace-link"
+    link.symlink_to(target, target_is_directory=True)
+    with pytest.raises(SandboxUnavailable, match="symbolic links"):
+        runner._command(["pytest", "-q"], link)
+
+
+def test_nested_workspace_symlink_is_rejected(tmp_path):
+    runner = SandboxRunner(tmp_path)
+    target = tmp_path / "real-workspace"
+    target.mkdir()
+    parent = tmp_path / "linked-parent"
+    parent.symlink_to(target, target_is_directory=True)
+    with pytest.raises(SandboxUnavailable, match="symbolic links"):
+        runner._command(["pytest", "-q"], parent / "child")
