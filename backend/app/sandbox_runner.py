@@ -292,18 +292,18 @@ class SandboxRunner:
                 if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
                     raise ValueError("Runtime rootfs contains a symlink or non-directory entry.")
                 relative = entry.relative_to(root).as_posix().encode("utf-8")
-                digest.update(b"D\\0" + relative + b"\\0" + str(stat.S_IMODE(info.st_mode)).encode() + b"\\0")
+                digest.update(b"D" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]))
             for filename in filenames:
                 entry = current_path / filename
                 info = entry.lstat()
                 if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
                     raise ValueError("Runtime rootfs contains a symlink or special file.")
                 relative = entry.relative_to(root).as_posix().encode("utf-8")
-                digest.update(b"F\\0" + relative + b"\\0" + str(stat.S_IMODE(info.st_mode)).encode() + b"\\0")
+                digest.update(b"F" + bytes([0]) + relative + bytes([0]) + str(stat.S_IMODE(info.st_mode)).encode() + bytes([0]))
                 with entry.open("rb") as stream:
                     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                         digest.update(chunk)
-                digest.update(b"\\0")
+                digest.update(bytes([0]))
         return digest.hexdigest()
 
     def _runtime_profile(self, name: str | None):
