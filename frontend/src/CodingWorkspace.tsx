@@ -6,7 +6,8 @@ type Workspace = { id: string; name: string; url: string; branch: string };
 type FileEntry = { path: string; name: string; type: string; size: number | null };
 type Edit = { path: string; content: string; is_new: boolean };
 type Plan = { id: string; summary: string; steps: string[]; edits: Edit[] };
-type ReaStatus = { available: boolean; node_version: string | null; npx_available: boolean; package: string; license: string; note: string };
+type ReaStatus = { available: boolean; execution_enabled?: boolean; node_version: string | null; npx_available: boolean; package: string; license: string; note: string };
+type SandboxStatus = { enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null };
 type Specialist = { role: string; result: string };
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(API + path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
@@ -27,6 +28,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [plan,setPlan]=useState<Plan|null>(null);
   const [specialists,setSpecialists]=useState<Specialist[]>([]);
   const [rea,setRea]=useState<ReaStatus|null>(null);
+  const [sandbox,setSandbox]=useState<SandboxStatus|null>(null);
   const [reaPath,setReaPath]=useState('');
   const [reaMode,setReaMode]=useState<'javascript'|'artifact'>('javascript');
   const [check,setCheck]=useState('npm run build');
@@ -45,6 +47,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     setWorkspaces(payload.workspaces||[]);
     if(!workspaceId&&payload.workspaces?.length)setWorkspaceId(payload.workspaces[0].id);
     const r=await request('/api/coding/rea');setRea(r);
+    const s=await request('/api/coding/sandbox');setSandbox(s);
   };
   const refreshFiles=async()=>{
     if(!workspaceId)return;
@@ -132,6 +135,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
 
   return <section className="coding-workspace">
     <div className="coding-hero panel"><div className="coding-hero-icon"><Code2 size={24}/></div><div><div className="eyebrow">TOMOS AGENTIC DEVELOPMENT</div><h2>Coding Workspace</h2><p>Connect a repository, ask an AI coding agent to plan changes, inspect its proposed edits, test them and manage Git.</p></div><span className="coding-core-badge">CORE FEATURE</span></div>
+    <div className="panel coding-sandbox-card">
+      <div className="coding-sandbox-heading"><ShieldCheck size={17}/><b>Execution sandbox</b><span className={sandbox?.ready?'sandbox-ready':'sandbox-blocked'}>{sandbox?.ready?'READY':sandbox?.available?'DISABLED':'BLOCKED'}</span></div>
+      <p>{sandbox?.ready?'Approved build and test commands can run inside the isolated Linux workspace.':sandbox?.available?'Bubblewrap passed its runtime probe, but sandbox execution has not been enabled by the backend administrator.':'The isolated execution runtime is unavailable. TomOS will refuse project commands rather than run them directly on the host.'}</p>
+      <small>Runtime: {sandbox?.runtime||'not available'} · Platform: {sandbox?.platform||'checking'} · Namespace probe: {sandbox?.runtime_probe||'pending'}</small>
+      {!sandbox?.ready&&sandbox?.reason&&<small className="sandbox-reason">{sandbox.reason}</small>}
+    </div>
     <div className="panel coding-connect"><div className="coding-section-title"><FolderGit2 size={17}/><b>Repository workspaces</b></div><div className="coding-connect-row"><input value={repoUrl} onChange={e=>setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repository"/><button className="coding-primary" disabled={busy} onClick={()=>void connect()}>Connect repository</button></div>
       {workspaces.length>0&&<select value={workspaceId} onChange={e=>{setWorkspaceId(e.target.value);setPlan(null);setOpened('');}}>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name} · {item.branch}</option>)}</select>}
       {active&&<div className="coding-workspace-meta"><span><GitBranch size={13}/> {active.branch}</span><a href={active.url} target="_blank" rel="noreferrer">{active.url}</a></div>}
@@ -152,7 +161,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       </div>
       <div className="panel coding-tools"><div className="coding-section-title"><Wrench size={16}/><b>Development tools</b></div><div className="coding-tool-row"><select value={check} onChange={e=>setCheck(e.target.value)}>{['npm run build','npm test','pytest','python -m pytest','cargo test','go test ./...'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>void runCheck()} disabled={busy}><Play size={14}/> Run approved check</button><button onClick={()=>void review()} disabled={busy||!model}>AI code review</button></div><pre className="coding-output">{output||'Test results, code reviews and analysis output will appear here.'}</pre></div>
       <div className="panel coding-git"><div className="coding-section-title"><GitBranch size={16}/><b>Git integration</b></div><pre className="coding-output">{gitStatus||'Git status not loaded.'}</pre><div className="coding-tool-row"><input value={branch} onChange={e=>setBranch(e.target.value)} aria-label="New branch name"/><button onClick={()=>void createBranch()} disabled={busy}>Create branch</button></div><div className="coding-tool-row"><input value={commitMessage} onChange={e=>setCommitMessage(e.target.value)} aria-label="Commit message"/><button onClick={()=>void commit()} disabled={busy||!selectedPaths.length}><GitCommit size={14}/> Commit selected files</button></div><div className="coding-tool-row"><input value={prTitle} onChange={e=>setPrTitle(e.target.value)} aria-label="Pull request title"/><button onClick={()=>void createPr()} disabled={busy}><GitPullRequest size={14}/> Push and open PR</button></div></div>
-      <div className="panel coding-rea"><div className="coding-section-title"><Microscope size={17}/><b>REA · Reverse Engineer Anything</b><span className={rea?.available?'rea-ready':'rea-unavailable'}>{rea?.available?'READY':'NOT READY'}</span></div><p className="coding-help">Optional reverse-engineering tools for inspecting JavaScript applications and binary/artifact files. REA runs locally through its CLI/MCP package.</p><div className="coding-rea-status">Package: {rea?.package||'rea-agents@7.0.0'} · Licence: MIT · Node: {rea?.node_version||'not detected'}</div><div className="coding-tool-row"><input value={reaPath} onChange={e=>setReaPath(e.target.value)} placeholder="Path inside repository (e.g. dist/app.js)"/><select value={reaMode} onChange={e=>setReaMode(e.target.value as 'javascript'|'artifact')}><option value="javascript">JavaScript application</option><option value="artifact">Binary / artifact</option></select><button onClick={()=>void analyzeWithRea()} disabled={busy||!rea?.available}><Microscope size={14}/> Analyse with REA</button></div><p className="coding-help">Requires npx and Node.js 22.23.4+, 24.22.1+ or 26.12.1+. First analysis downloads the pinned REA package only after confirmation.</p></div>
+      <div className="panel coding-rea"><div className="coding-section-title"><Microscope size={17}/><b>REA · Reverse Engineer Anything</b><span className={rea?.available?'rea-ready':'rea-unavailable'}>{rea?.available?'READY':'NOT READY'}</span></div><p className="coding-help">Optional reverse-engineering tools for inspecting JavaScript applications and binary/artifact files. REA execution is temporarily disabled until it can run inside the isolated sandbox.</p><div className="coding-rea-status">Package: {rea?.package||'rea-agents@7.0.0'} · Licence: MIT · Node: {rea?.node_version||'not detected'} · Execution: disabled pending sandbox integration</div><div className="coding-tool-row"><input value={reaPath} onChange={e=>setReaPath(e.target.value)} placeholder="Path inside repository (e.g. dist/app.js)"/><select value={reaMode} onChange={e=>setReaMode(e.target.value as 'javascript'|'artifact')}><option value="javascript">JavaScript application</option><option value="artifact">Binary / artifact</option></select><button onClick={()=>void analyzeWithRea()} disabled={busy||!rea?.available}><Microscope size={14}/> Analyse with REA</button></div><p className="coding-help">REA will remain unavailable until sandbox integration and security tests are complete.</p></div>
     </>}
     {notice&&<p className="coding-notice" role="status">{notice}</p>}
     <div className="coding-safety"><AlertTriangle size={15}/><p><b>Safety controls:</b> repository commands are allowlisted, shell execution is disabled, source paths are restricted to the workspace, AI edits require approval and create rollback backups. Running project build/test scripts and REA analysis still executes repository or analysis code, so only connect repositories you trust.</p></div>
