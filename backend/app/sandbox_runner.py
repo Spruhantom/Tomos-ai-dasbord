@@ -45,8 +45,8 @@ class SandboxRunner:
             self._probe_cache = False
             return False
         probe = [self._bwrap, "--die-with-parent", "--new-session", "--unshare-all",
-                 "--ro-bind", "/usr", "/usr", "--proc", "/proc", "--dev", "/dev",
-                 "--", "/usr/bin/true"]
+                 "--ro-bind", "/usr", "/usr", "--ro-bind", "/bin", "/bin",
+                 "--proc", "/proc", "--dev", "/dev", "--", "/bin/true"]
         try:
             result = subprocess.run(probe, cwd="/", env={"PATH": "/usr/bin:/bin"},
                                     text=True, capture_output=True, timeout=5, shell=False)
@@ -136,7 +136,7 @@ class SandboxRunner:
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
-            raise SandboxUnavailable(state["reason"] or "Sandbox runtime is unavailable.")
+            raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
         command = self._command(argv, workspace)
