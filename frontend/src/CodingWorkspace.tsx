@@ -7,7 +7,7 @@ type FileEntry = { path: string; name: string; type: string; size: number | null
 type Edit = { path: string; content: string; is_new: boolean };
 type Plan = { id: string; summary: string; steps: string[]; edits: Edit[] };
 type ReaStatus = { available: boolean; execution_enabled?: boolean; node_version: string | null; npx_available: boolean; package: string; license: string; note: string };
-type SandboxStatus = { enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null };
+type SandboxStatus = { enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] } };
 type Specialist = { role: string; result: string };
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(API + path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
@@ -29,8 +29,6 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [specialists,setSpecialists]=useState<Specialist[]>([]);
   const [rea,setRea]=useState<ReaStatus|null>(null);
   const [sandbox,setSandbox]=useState<SandboxStatus|null>(null);
-  const [reaPath,setReaPath]=useState('');
-  const [reaMode,setReaMode]=useState<'javascript'|'artifact'>('javascript');
   const [check,setCheck]=useState('npm run build');
   const [branch,setBranch]=useState('feature/tomos-ai-task');
   const [commitMessage,setCommitMessage]=useState('Implement coding workspace changes');
@@ -126,20 +124,15 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     try{const result=await request('/api/coding/workspaces/'+workspaceId+'/review',{method:'POST',body:JSON.stringify({task:'Review the current changes',provider,model,paths:[]})});setOutput(result.review||'No review returned.');setNotice('AI code review complete.');}
     catch(e){setNotice(e instanceof Error?e.message:'Code review failed.');}finally{setBusy(false);}
   };
-  const analyzeWithRea=async()=>{
-    if(!reaPath.trim()||!window.confirm('Allow REA to inspect '+reaPath+'? The REA CLI package may be downloaded on first use.'))return;
-    setBusy(true);setOutput('REA analysis running…');
-    try{const result=await request('/api/coding/workspaces/'+workspaceId+'/rea/analyze',{method:'POST',body:JSON.stringify({path:reaPath,mode:reaMode,approved:true})});setOutput(result.output||'REA returned no output.');setNotice('REA analysis completed.');}
-    catch(e){setOutput(e instanceof Error?e.message:'REA analysis failed.');setNotice('REA analysis could not complete.');}finally{setBusy(false);}
-  };
-
   return <section className="coding-workspace">
     <div className="coding-hero panel"><div className="coding-hero-icon"><Code2 size={24}/></div><div><div className="eyebrow">TOMOS AGENTIC DEVELOPMENT</div><h2>Coding Workspace</h2><p>Connect a repository, ask an AI coding agent to plan changes, inspect its proposed edits, test them and manage Git.</p></div><span className="coding-core-badge">CORE FEATURE</span></div>
     <div className="panel coding-sandbox-card">
-      <div className="coding-sandbox-heading"><ShieldCheck size={17}/><b>Execution sandbox</b><span className={sandbox?.ready?'sandbox-ready':'sandbox-blocked'}>{sandbox?.ready?'READY':sandbox?.available?'DISABLED':'BLOCKED'}</span></div>
-      <p>{sandbox?.ready?'Approved build and test commands can run inside the isolated Linux workspace.':sandbox?.available?'Bubblewrap passed its runtime probe, but sandbox execution has not been enabled by the backend administrator.':'The isolated execution runtime is unavailable. TomOS will refuse project commands rather than run them directly on the host.'}</p>
+      <div className="coding-sandbox-heading"><ShieldCheck size={17}/><b>Execution sandbox</b><span className={sandbox?.ready?'sandbox-ready':'sandbox-blocked'}>{sandbox?.ready?'READY':sandbox?.available&&(!sandbox?.cgroup?.required||sandbox?.cgroup?.available)?'DISABLED':'BLOCKED'}</span></div>
+      <p>{sandbox?.ready?(sandbox?.cgroup?.available?'Approved checks use bubblewrap with per-run cgroup memory, CPU and process quotas.':'Approved checks use bubblewrap; cgroup quotas are not configured, so resource protection relies on weaker RLIMIT controls.'):sandbox?.available&&(!sandbox?.cgroup?.required||sandbox?.cgroup?.available)?'Bubblewrap passed its runtime probe, but sandbox execution has not been enabled by the backend administrator.':'The isolated execution runtime or a required cgroup controller is unavailable. TomOS will refuse project commands rather than run them directly on the host.'}</p>
       <small>Runtime: {sandbox?.runtime||'not available'} · Platform: {sandbox?.platform||'checking'} · Namespace probe: {sandbox?.runtime_probe||'pending'}</small>
+      <small>Cgroup v2: {sandbox?.cgroup?.available?'active':sandbox?.cgroup?.required?'required but unavailable':'not configured (RLIMIT fallback)'}</small>
       {!sandbox?.ready&&sandbox?.reason&&<small className="sandbox-reason">{sandbox.reason}</small>}
+      {sandbox?.cgroup?.required&&!sandbox?.cgroup?.available&&sandbox?.cgroup?.reason&&<small className="sandbox-reason">{sandbox.cgroup.reason}</small>}
     </div>
     <div className="panel coding-connect"><div className="coding-section-title"><FolderGit2 size={17}/><b>Repository workspaces</b></div><div className="coding-connect-row"><input value={repoUrl} onChange={e=>setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repository"/><button className="coding-primary" disabled={busy} onClick={()=>void connect()}>Connect repository</button></div>
       {workspaces.length>0&&<select value={workspaceId} onChange={e=>{setWorkspaceId(e.target.value);setPlan(null);setOpened('');}}>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name} · {item.branch}</option>)}</select>}
@@ -161,9 +154,9 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       </div>
       <div className="panel coding-tools"><div className="coding-section-title"><Wrench size={16}/><b>Development tools</b></div><div className="coding-tool-row"><select value={check} onChange={e=>setCheck(e.target.value)}>{['npm run build','npm test','pytest','python -m pytest','cargo test','go test ./...'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>void runCheck()} disabled={busy}><Play size={14}/> Run approved check</button><button onClick={()=>void review()} disabled={busy||!model}>AI code review</button></div><pre className="coding-output">{output||'Test results, code reviews and analysis output will appear here.'}</pre></div>
       <div className="panel coding-git"><div className="coding-section-title"><GitBranch size={16}/><b>Git integration</b></div><pre className="coding-output">{gitStatus||'Git status not loaded.'}</pre><div className="coding-tool-row"><input value={branch} onChange={e=>setBranch(e.target.value)} aria-label="New branch name"/><button onClick={()=>void createBranch()} disabled={busy}>Create branch</button></div><div className="coding-tool-row"><input value={commitMessage} onChange={e=>setCommitMessage(e.target.value)} aria-label="Commit message"/><button onClick={()=>void commit()} disabled={busy||!selectedPaths.length}><GitCommit size={14}/> Commit selected files</button></div><div className="coding-tool-row"><input value={prTitle} onChange={e=>setPrTitle(e.target.value)} aria-label="Pull request title"/><button onClick={()=>void createPr()} disabled={busy}><GitPullRequest size={14}/> Push and open PR</button></div></div>
-      <div className="panel coding-rea"><div className="coding-section-title"><Microscope size={17}/><b>REA · Reverse Engineer Anything</b><span className={rea?.available?'rea-ready':'rea-unavailable'}>{rea?.available?'READY':'NOT READY'}</span></div><p className="coding-help">Optional reverse-engineering tools for inspecting JavaScript applications and binary/artifact files. REA execution is temporarily disabled until it can run inside the isolated sandbox.</p><div className="coding-rea-status">Package: {rea?.package||'rea-agents@7.0.0'} · Licence: MIT · Node: {rea?.node_version||'not detected'} · Execution: disabled pending sandbox integration</div><div className="coding-tool-row"><input value={reaPath} onChange={e=>setReaPath(e.target.value)} placeholder="Path inside repository (e.g. dist/app.js)"/><select value={reaMode} onChange={e=>setReaMode(e.target.value as 'javascript'|'artifact')}><option value="javascript">JavaScript application</option><option value="artifact">Binary / artifact</option></select><button onClick={()=>void analyzeWithRea()} disabled={busy||!rea?.available}><Microscope size={14}/> Analyse with REA</button></div><p className="coding-help">REA will remain unavailable until sandbox integration and security tests are complete.</p></div>
+      <div className="panel coding-rea"><div className="coding-section-title"><Microscope size={17}/><b>REA · Reverse Engineer Anything</b><span className="rea-unavailable">EXECUTION DISABLED</span></div><p className="coding-help">REA reverse-engineering support is temporarily unavailable. The previous execution path is disabled because it has not yet been integrated into the isolated sandbox.</p><div className="coding-rea-status">Package: {rea?.package||'rea-agents@7.0.0'} · Licence: MIT · Node: {rea?.node_version||'not detected'}</div><p className="coding-help">No REA command can be launched from this workspace. It will return only after sandbox integration and security tests are complete.</p></div>
     </>}
     {notice&&<p className="coding-notice" role="status">{notice}</p>}
-    <div className="coding-safety"><AlertTriangle size={15}/><p><b>Safety controls:</b> repository commands are allowlisted, shell execution is disabled, source paths are restricted to the workspace, AI edits require approval and create rollback backups. Running project build/test scripts and REA analysis still executes repository or analysis code, so only connect repositories you trust.</p></div>
+    <div className="coding-safety"><AlertTriangle size={15}/><p><b>Safety controls:</b> repository commands are allowlisted, shell execution is disabled, source paths are restricted to the workspace, AI edits require approval and create rollback backups. Running project build/test scripts executes code from the connected repository, so only connect repositories you trust. REA execution is currently disabled.</p></div>
   </section>;
 }
