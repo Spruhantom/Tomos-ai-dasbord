@@ -1,0 +1,75 @@
+name: Curated runtime images
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["runtime-v*"]
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "cryptography>=44,<47"
+      - name: Validate reviewed image lock and package profiles
+        env:
+          TOMOS_RUNTIME_SIGNING_PRIVATE_KEY: ${{ secrets.TOMOS_RUNTIME_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$TOMOS_RUNTIME_SIGNING_PRIVATE_KEY"
+          test -f runtime-images/lock.json
+          python - <<'PY'
+          import json, re
+          from pathlib import Path
+          lock = json.loads(Path("runtime-images/lock.json").read_text())
+          runtimes = lock.get("runtimes")
+          if not isinstance(runtimes, list) or not runtimes:
+              raise SystemExit("lock.json must contain at least one runtime")
+          for item in runtimes:
+              if not re.search(r"@sha256:[0-9a-f]{64}$", item.get("base_image", "")):
+                  raise SystemExit(f"{item.get('name')}: base image must be pinned by digest")
+              if not Path(item["rootfs"]).is_dir():
+                  raise SystemExit(f"Missing reviewed rootfs: {item['rootfs']}")
+          PY
+      - name: Package, sign and generate SBOM
+        env:
+          TOMOS_RUNTIME_SIGNING_PRIVATE_KEY: ${{ secrets.TOMOS_RUNTIME_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist/runtime-images
+          python - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          lock = json.loads(Path("runtime-images/lock.json").read_text())
+          for item in lock["runtimes"]:
+              name = item["name"]
+              subprocess.run([
+                  "python", "scripts/package-runtime-rootfs.py", "--name", name,
+                  "--version", str(item["version"]), "--rootfs", item["rootfs"],
+                  "--base-image", item["base_image"], "--output", "dist/runtime-images",
+                  "--executables", json.dumps(item["executables"], separators=(",", ":"))
+              ], check=True)
+          PY
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          while IFS= read -r rootfs; do
+            name="$(basename "$(dirname "$rootfs")")"
+            syft "dir:$rootfs" -o "cyclonedx-json=dist/runtime-images/$name.sbom.cdx.json"
+          done < <(find dist/runtime-images -mindepth 2 -maxdepth 2 -type d -name rootfs | sort)
+      - name: Attest runtime archives
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/runtime-images/*.rootfs.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tomos-curated-runtime-images
+          path: dist/runtime-images/
+          if-no-files-found: error
+          retention-days: 30
