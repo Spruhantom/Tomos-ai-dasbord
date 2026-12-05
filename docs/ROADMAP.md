@@ -84,7 +84,24 @@
 - [ ] Add hardware preflight, model compatibility checks, output isolation and before/after evaluation
 - [ ] Review AGPL-3.0-or-later obligations before any distribution or tighter code integration
 
-## Milestone 8 — Desktop and release
+## Milestone 8 — Agentic coding workspace (core product feature)
+- [x] Add a dedicated Coding Workspace to the main dashboard navigation
+- [x] Connect and clone GitHub repositories into isolated local workspaces
+- [x] Browse and inspect source files with workspace path and symlink protections
+- [x] Generate structured coding plans and proposed file edits using the selected local or cloud model
+- [x] Require explicit approval before applying model-generated edits; create rollback backups
+- [x] Add allowlisted, user-approved build/test commands and AI diff review
+- [x] Add Git status, feature branch creation and selected-file commits
+- [x] Add GitHub push and pull-request creation using a backend-only GitHub token
+- [x] Integrate optional REA (Reverse Engineer Anything) CLI analysis for JavaScript applications and binary/artifact files
+- [ ] Add live agent task streaming, cancellation, resumable sessions and persistent task history
+- [ ] Add specialist-agent handoffs for research, architecture, implementation, testing and review
+- [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
+- [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
+- [ ] Add private-repository credential onboarding and fine-grained GitHub App permissions
+- [ ] Expand REA MCP tool discovery and pass retained REA Evidence directly into coding-agent context
+
+## Milestone 9 — Desktop and release
 - [ ] Tauri Linux application
 - [ ] Packaging and installer
 - [ ] CI builds, tests and release artifacts
