@@ -15,6 +15,8 @@ def main():
         for member in archive:
             name = member.name.removeprefix("./")
             rel = PurePosixPath(name)
+            if name in {"", "."} and member.isdir():
+                continue
             if not name or rel.is_absolute() or any(part in {"", ".", ".."} for part in rel.parts):
                 raise SystemExit("Unsafe archive path: " + member.name)
             if name in seen:
