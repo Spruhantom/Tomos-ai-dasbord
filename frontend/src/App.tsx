@@ -4,7 +4,7 @@ import BuildPanel from './BuildPanel';
 import MemoryVault from './MemoryVault';
 import HereticPanel from './HereticPanel';
 import CodingWorkspacePanel from './CodingWorkspace';
-import { MicTranscriber, ModelArch } from '@moonshine-ai/moonshine-wasm';
+import type { MicTranscriber as MoonshineMicTranscriber } from '@moonshine-ai/moonshine-wasm';
 import { Activity, AudioLines, Bot, BookOpen, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu, Play, Download, Code2 } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; content: string };
@@ -32,7 +32,7 @@ export default function App() {
   const [offlineProgress, setOfflineProgress] = useState(0);
   const [offlineStatus, setOfflineStatus] = useState('Model not loaded');
   const [speechInputMode, setSpeechInputMode] = useState<'browser' | 'offline'>(() => localStorage.getItem('tomos-speech-input-mode') === 'offline' ? 'offline' : 'browser');
-  const offlineMic = useRef<MicTranscriber | null>(null);
+  const offlineMic = useRef<MoonshineMicTranscriber | null>(null);
   const offlineModelReady = useRef(false);
   const offlineFinalLines = useRef<string[]>([]);
   const [voiceNotice, setVoiceNotice] = useState('');
@@ -152,9 +152,11 @@ export default function App() {
     try {
       let mic = offlineMic.current;
       if (!mic) {
-        mic = new MicTranscriber()
+        const moonshineUrl = 'https://cdn.jsdelivr.net/npm/@moonshine-ai/moonshine-wasm@0.1.6/dist/index.js';
+        const moonshine = await import(/* @vite-ignore */ moonshineUrl) as typeof import('@moonshine-ai/moonshine-wasm');
+        mic = new moonshine.MicTranscriber()
           .language('en')
-          .modelArch(ModelArch.TinyStreaming)
+          .modelArch(moonshine.ModelArch.TinyStreaming)
           .onProgress((fraction, file) => {
             setOfflineProgress(Math.round(fraction * 100));
             setOfflineStatus(file ? 'Downloading ' + file : 'Downloading offline speech model');
