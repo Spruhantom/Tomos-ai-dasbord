@@ -88,13 +88,13 @@ class SandboxRunner:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
         candidate = workspace.absolute()
-        if not candidate.is_dir():
-            raise SandboxUnavailable("Workspace directory is unavailable.")
         current = Path(candidate.anchor)
         for part in candidate.parts[1:]:
             current = current / part
             if current.is_symlink():
                 raise SandboxUnavailable("Workspace paths containing symbolic links are not supported.")
+        if not candidate.is_dir():
+            raise SandboxUnavailable("Workspace directory is unavailable.")
         workspace = candidate
         command = [self._bwrap, "--die-with-parent", "--new-session", "--unshare-all",
                    "--clearenv", "--ro-bind", "/usr", "/usr"]
