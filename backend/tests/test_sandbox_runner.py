@@ -207,7 +207,7 @@ def test_required_seccomp_blocks_readiness_when_library_is_missing(tmp_path, mon
     runner = SandboxRunner(tmp_path)
     runner._bwrap = "/usr/bin/bwrap"
     monkeypatch.setattr(runner, "_probe_runtime", lambda: True)
-    monkeypatch.setattr("app.sandbox_runner.ctypes.util.find_library", lambda name: None)
+    monkeypatch.setattr("app.sandbox_runner.ctypes.CDLL", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("missing")))
     status = runner.status()
     assert status["ready"] is False
     assert status["seccomp"]["required"] is True
