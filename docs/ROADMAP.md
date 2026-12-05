@@ -21,6 +21,13 @@
 - [ ] Load installed models into a managed llama.cpp-compatible runtime and expose them as chat providers
 - [x] Streaming chat API and browser-persisted conversation history
 
+## Milestone 2.5 — Cloud GPU integration
+- [x] Add optional Vast.ai API connectivity with backend-only bearer-token configuration
+- [x] Search verified, rentable on-demand GPU offers with VRAM and hourly price filters
+- [x] Require explicit confirmation and re-check the price ceiling before provisioning
+- [x] List, start, stop and destroy Vast.ai instances with explicit confirmation
+- [x] Deploy a managed llama.cpp CUDA server from a selected public GGUF repository on a new Vast.ai GPU instance\n- [x] Keep the inference listener private and route backend chat traffic through an SSH port-forward\n- [x] Expose a ready Vast.ai runtime as a selectable provider in unified chat\n- [ ] Add user-facing SSH host-key trust onboarding and reconnect recovery after backend restarts
+
 ## Milestone 3 — Voice-first assistant
 - [x] Add a downloadable catalogue of optional offline speech engines/models (Moonshine Voice, Whisper.cpp Tiny and VOSK Small)
 - [ ] Integrate a selectable local streaming speech-to-text runtime into the Voice Centre

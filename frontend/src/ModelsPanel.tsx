@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import CloudGpuPanel from './CloudGpuPanel';
 import { Activity, Boxes, BrainCircuit, Check, RefreshCw, Sparkles, Download, ExternalLink, Cpu, HardDrive, Search, Monitor, Zap } from 'lucide-react';
 
 type Model = { id: string; owned_by?: string };
@@ -51,11 +52,12 @@ export default function ModelsPanel() {
   }catch(e){setError(e instanceof Error?e.message:'Could not contact backend.');}
   finally{setBusy(false);}
  };
- useEffect(()=>{void refresh();},[]);
+ useEffect(()=>{void refresh();const sync=()=>void refresh();window.addEventListener('tomos-providers-refresh',sync);return()=>window.removeEventListener('tomos-providers-refresh',sync);},[]);
  useEffect(()=>{localStorage.setItem('tomos-selected-model',selected);window.dispatchEvent(new CustomEvent('tomos-model-selected',{detail:selected}));},[selected]);
  const [providerId,modelId]=selected.includes('::')?selected.split('::',2):['lm-studio',selected];
  const chosen=providers.find(p=>p.id===providerId);
  return <section className="provider-layout">
+  <CloudGpuPanel />
   <div className="panel provider-card">
    <div className="provider-title"><div className="provider-logo"><BrainCircuit size={24}/></div><div><h2>AI providers</h2><p>Local and cloud model connections</p></div><span className="connection-pill">{providers.filter(p=>p.connected).length} ONLINE</span></div>
    <p className="provider-description">Connect to local inference servers or a cloud model provider. Credentials remain on the backend.</p>
