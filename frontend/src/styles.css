@@ -257,3 +257,11 @@
 
 .llama-runtime-panel{margin-top:16px;padding:13px;border:1px solid #8ba8ff38;border-radius:9px;background:linear-gradient(145deg,#14213a,#0b1423)}
 .llama-runtime-panel .hardware-results-title{margin:0 0 8px}.runtime-ready,.runtime-offline{font-size:8px;letter-spacing:.8px;color:#a7e4c1}.runtime-offline{color:#d8bb83}.runtime-model-name,.runtime-description,.runtime-install-hint{font-size:8px;line-height:1.6;color:#91a2bf;margin:7px 0}.runtime-model-name b{color:#dce8ff;overflow-wrap:anywhere}.runtime-install-hint code{color:#c2d4ff}
+
+
+.offline-voice-status{display:grid;gap:8px;margin-top:12px;padding:11px;border:1px solid #8ba8ff38;border-radius:8px;background:#0a1423}
+.offline-voice-status>div:first-child{display:flex;justify-content:space-between;gap:10px;color:#c8d8f4;font-size:9px}
+.offline-voice-status>div:first-child span{color:#9fb8ed;font-variant-numeric:tabular-nums}
+.offline-voice-track{height:5px;overflow:hidden;border-radius:8px;background:#8298c21c}
+.offline-voice-track span{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#648bdb,#8b9fff);transition:width .2s}
+.offline-voice-status small{font-size:8px;line-height:1.6;color:#8fa1bf}

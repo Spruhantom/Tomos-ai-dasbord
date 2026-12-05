@@ -4,6 +4,7 @@ import BuildPanel from './BuildPanel';
 import MemoryVault from './MemoryVault';
 import HereticPanel from './HereticPanel';
 import CodingWorkspacePanel from './CodingWorkspace';
+import type { MicTranscriber as MoonshineMicTranscriber } from '@moonshine-ai/moonshine-wasm';
 import { Activity, AudioLines, Bot, BookOpen, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu, Play, Download, Code2 } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; content: string };
@@ -26,6 +27,14 @@ export default function App() {
   const [active, setActive] = useState('Overview');
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
+  const [offlineListening, setOfflineListening] = useState(false);
+  const [offlineLoading, setOfflineLoading] = useState(false);
+  const [offlineProgress, setOfflineProgress] = useState(0);
+  const [offlineStatus, setOfflineStatus] = useState('Model not loaded');
+  const [speechInputMode, setSpeechInputMode] = useState<'browser' | 'offline'>(() => localStorage.getItem('tomos-speech-input-mode') === 'offline' ? 'offline' : 'browser');
+  const offlineMic = useRef<MoonshineMicTranscriber | null>(null);
+  const offlineModelReady = useRef(false);
+  const offlineFinalLines = useRef<string[]>([]);
   const [voiceNotice, setVoiceNotice] = useState('');
   const voiceFailed = useRef(false);
   const speechDetected = useRef(false);
@@ -95,6 +104,7 @@ export default function App() {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
   useEffect(() => { localStorage.setItem('tomos-chat-history', JSON.stringify(messages.slice(-100))); }, [messages]);
   useEffect(() => { localStorage.setItem('tomos-speak-replies', String(speakReplies)); }, [speakReplies]);
+  useEffect(() => { localStorage.setItem('tomos-speech-input-mode', speechInputMode); }, [speechInputMode]);
   useEffect(() => { localStorage.setItem('tomos-memory-context', String(includeVaultContext)); }, [includeVaultContext]);
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
@@ -114,9 +124,78 @@ export default function App() {
   useEffect(() => { localStorage.setItem('tomos-speech-rate', String(speechRate)); }, [speechRate]);
   useEffect(() => { localStorage.setItem('tomos-speech-pitch', String(speechPitch)); }, [speechPitch]);
   useEffect(() => { const sync = (event: Event) => setSelectedModel((event as CustomEvent<string>).detail || ''); window.addEventListener('tomos-model-selected', sync); return () => window.removeEventListener('tomos-model-selected', sync); }, []);
-  useEffect(() => () => { recognition.current?.stop(); stopAudioMeter(); }, []);
+  useEffect(() => () => { recognition.current?.stop(); const mic = offlineMic.current; if (mic) { void mic.stop().catch(() => undefined).finally(() => mic.close()); offlineMic.current = null; } stopAudioMeter(); }, []);
+
+  const toggleOfflineVoice = async () => {
+    if (offlineLoading) return;
+    if (offlineListening) {
+      try {
+        await offlineMic.current?.stop();
+        setVoiceNotice('Offline transcription finished. Review the text before sending.');
+      } catch (error) {
+        setVoiceNotice(error instanceof Error ? error.message : 'Offline speech could not stop cleanly.');
+      }
+      setOfflineListening(false);
+      setListening(false);
+      return;
+    }
+    if (!window.isSecureContext) {
+      setVoiceNotice('Offline microphone access requires a secure context (HTTPS or localhost).');
+      return;
+    }
+    if (!window.crossOriginIsolated) {
+      setVoiceNotice('Offline speech needs cross-origin isolation. Use the TomOS Vite server or a deployment configured with COOP/COEP headers.');
+      return;
+    }
+    setOfflineLoading(true);
+    setOfflineProgress(0);
+    try {
+      let mic = offlineMic.current;
+      if (!mic) {
+        const moonshineUrl = 'https://cdn.jsdelivr.net/npm/@moonshine-ai/moonshine-wasm@0.1.6/dist/index.js';
+        const moonshine = await import(/* @vite-ignore */ moonshineUrl) as typeof import('@moonshine-ai/moonshine-wasm');
+        mic = new moonshine.MicTranscriber()
+          .language('en')
+          .modelArch(moonshine.ModelArch.TinyStreaming)
+          .onProgress((fraction, file) => {
+            setOfflineProgress(Math.round(fraction * 100));
+            setOfflineStatus(file ? 'Downloading ' + file : 'Downloading offline speech model');
+          })
+          .onText(text => {
+            const draft = [...offlineFinalLines.current, text].filter(Boolean).join(' ');
+            setInput(draft);
+            setVoiceNotice('On-device transcription in progress. Audio stays on this device.');
+          })
+          .onLine(line => {
+            const finalText = line.text.trim();
+            if (finalText) offlineFinalLines.current = [...offlineFinalLines.current, finalText];
+            setInput(offlineFinalLines.current.join(' '));
+          });
+        offlineMic.current = mic;
+      }
+      if (!offlineModelReady.current) {
+        setOfflineStatus('Preparing offline speech model');
+        await mic.load();
+        offlineModelReady.current = true;
+        setOfflineProgress(100);
+        setOfflineStatus('Ready · cached on this device');
+      }
+      await mic.start();
+      setOfflineListening(true);
+      setListening(true);
+      setVoiceNotice('Offline listening is active. Speak naturally, then stop and review your transcript.');
+    } catch (error) {
+      setOfflineStatus('Unavailable');
+      setVoiceNotice(error instanceof Error ? error.message : 'Could not load or start offline speech recognition.');
+      setOfflineListening(false);
+      setListening(false);
+    } finally {
+      setOfflineLoading(false);
+    }
+  };
 
   const toggleVoice = () => {
+    if (offlineListening) { void toggleOfflineVoice(); return; }
     if (listening) { recognition.current?.stop(); recognition.current = null; stopAudioMeter(); setListening(false); return; }
     window.speechSynthesis?.cancel();
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -233,12 +312,22 @@ export default function App() {
               <div className="cockpit-state"><span className={listening ? 'state-listening' : sending ? 'state-thinking' : 'state-idle'}/><b>{listening ? 'Listening to you' : sending ? 'Processing your request' : selectedModel ? 'AI system online' : 'System standing by'}</b><small>{selectedModel ? selectedModel.replace('::', ' / ') : 'Connect a model to begin'}</small></div>
               <div className={`voice-wave ${listening ? 'wave-active' : sending ? 'wave-thinking' : ''}`} role="img" aria-label={`Microphone input level ${Math.round(micLevel * 100)} percent`}>{fortyBars.map((_, i) => <i key={i} style={{'--bar': (i % 7) + 1, height: `${3 + micLevel * (12 + (i % 6) * 5)}px`, opacity: 0.3 + micLevel * 0.7} as React.CSSProperties}/>)}</div>
               <div className="cockpit-controls">
-                <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={toggleVoice}><Mic size={17}/>{listening ? 'Stop listening' : 'Speak to TomOS'}</button>
+                <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={speechInputMode === 'offline' ? () => void toggleOfflineVoice() : toggleVoice} disabled={offlineLoading}><Mic size={17}/>{offlineLoading ? 'Loading offline model…' : offlineListening ? 'Stop offline listening' : 'Speak to TomOS'}</button>
                 <button className={speakReplies ? 'cockpit-control active' : 'cockpit-control'} onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }}><Volume2 size={16}/>{speakReplies ? 'Voice replies on' : 'Voice replies off'}</button>
               </div>
               {voiceNotice && <p className="voice-notice" role="status" aria-live="polite">{voiceNotice}</p>}
               {active === 'Voice centre' && <div className="jarvis-voice-settings">
                 <div className="jarvis-voice-heading"><div><b>JARVIS voice profile</b><small>British Executive · calm, measured delivery</small></div><span className="voice-profile-chip">LOCAL / FREE</span></div>
+                <label className="voice-setting-label">Speech recognition mode</label>
+                <select className="voice-setting-select" value={speechInputMode} disabled={offlineLoading || offlineListening} onChange={event => setSpeechInputMode(event.target.value as 'browser' | 'offline')}>
+                  <option value="browser">Browser speech recognition</option>
+                  <option value="offline">Moonshine · on-device offline</option>
+                </select>
+                {speechInputMode === 'offline' && <div className="offline-voice-status">
+                  <div><b>{offlineStatus}</b><span>{offlineProgress}%</span></div>
+                  <div className="offline-voice-track"><span style={{ width: offlineProgress + '%' }}/></div>
+                  <small>English Tiny Streaming · 34M parameters. The first use downloads the model; it is cached by your browser for later offline use. Microphone audio is processed on this device.</small>
+                </div>}
                 <label className="voice-setting-label">Speech voice</label>
                 <select className="voice-setting-select" value={selectedSpeechVoice} onChange={event => setSelectedSpeechVoice(event.target.value)}>
                   <option value="">System default · en-GB preferred</option>
@@ -261,14 +350,14 @@ export default function App() {
           </div>
         </section>}
         {active !== "Models & providers" && active !== "Workflows" && active !== "AI agents" && active !== "AI Assistant" && active !== "Voice centre" && active !== "Memory Vault" && active !== "Heretic tools" && <>
-        <section className="hero-card"><div className="hero-copy"><div className="live-label"><span/> READY WHEN YOU ARE</div><h2>Think bigger.<br/><em>Make it happen.</em></h2><p>Your voice-first AI workspace is ready. Connect a local model or speak a request.</p><button className="hero-button" onClick={toggleVoice}>{listening ? <MicOff size={17}/> : <Mic size={17}/>} {listening ? 'Stop listening' : 'Talk to your assistant'}</button></div><div className={`orb-wrap ai-core-wrap ${listening ? 'core-listening' : sending ? 'core-thinking' : selectedModel ? 'core-online' : 'core-standby'}`} role="img" aria-label={listening ? 'TomOS AI is listening' : sending ? 'TomOS AI is thinking' : selectedModel ? 'TomOS AI is online' : 'TomOS AI is standing by'}>
+        <section className="hero-card"><div className="hero-copy"><div className="live-label"><span/> READY WHEN YOU ARE</div><h2>Think bigger.<br/><em>Make it happen.</em></h2><p>Your voice-first AI workspace is ready. Connect a local model or speak a request.</p><button className="hero-button" onClick={speechInputMode === 'offline' ? () => void toggleOfflineVoice() : toggleVoice}>{listening ? <MicOff size={17}/> : <Mic size={17}/>} {listening ? 'Stop listening' : 'Talk to your assistant'}</button></div><div className={`orb-wrap ai-core-wrap ${listening ? 'core-listening' : sending ? 'core-thinking' : selectedModel ? 'core-online' : 'core-standby'}`} role="img" aria-label={listening ? 'TomOS AI is listening' : sending ? 'TomOS AI is thinking' : selectedModel ? 'TomOS AI is online' : 'TomOS AI is standing by'}>
             <div className="core-orbit orbit-a"/><div className="core-orbit orbit-b"/><div className="core-orbit orbit-c"/>
             <div className="core-halo"/><div className="core-eye"><div className="core-eye-glass"><div className="core-pupil"/><div className="core-glint"/></div><div className="core-crosshair crosshair-x"/><div className="core-crosshair crosshair-y"/></div>
             <div className="core-scanline"/><div className="core-data data-top">TOMOS / INTELLIGENCE</div><div className="core-data data-bottom">{listening ? 'AUDIO INPUT ACTIVE' : sending ? 'PROCESSING REQUEST' : selectedModel ? 'NEURAL LINK READY' : 'AWAITING CONNECTION'}</div>
             <div className="orb-caption"><span/> {listening ? 'LISTENING' : sending ? 'THINKING' : selectedModel ? 'AI ONLINE' : 'AI STANDBY'}</div>
           </div><div className="hero-glow"/></section>
         <section className="stats-grid"><div className="stat-card"><div className="stat-top"><span>AI PROVIDERS</span><BrainCircuit size={17}/></div><strong>0 <small>connected</small></strong><p>Connect cloud or local models</p></div><div className="stat-card"><div className="stat-top"><span>ACTIVE AGENTS</span><Bot size={17}/></div><strong>0 <small>running</small></strong><p>Your specialised AI workforce</p></div><div className="stat-card"><div className="stat-top"><span>WORKFLOWS</span><Workflow size={17}/></div><strong>0 <small>created</small></strong><p>Automate your repeatable tasks</p></div><div className="stat-card"><div className="stat-top"><span>USAGE</span><Gauge size={17}/></div><strong>— <small>tokens</small></strong><p>Usage appears when models connect</p></div></section>
-        <section className="lower-grid"><div className="panel assistant-panel"><div className="panel-heading"><div><div className="panel-icon"><Bot size={18}/></div><div><h3>AI Assistant</h3><p>{selectedModel ? 'Connected to ' + selectedModel.replace('::', ' / ') : 'Choose a model in Models & providers'}</p></div></div><span className="beta-tag">STREAMING</span></div><div className="chat-stream">{messages.map((m,i)=><div className={'message '+m.role} key={i}><div className="message-avatar">{m.role === 'assistant' ? <Sparkles size={15}/> : 'T'}</div><div><small>{m.role === 'assistant' ? 'COMMAND CENTRE' : 'YOU'}</small><p>{m.content}</p></div></div>)}{sending && <div className="message assistant"><div className="message-avatar"><Sparkles size={15}/></div><div><small>COMMAND CENTRE</small><p>Thinking with {selectedModel.replace('::', ' / ')}…</p></div></div>}<div ref={endRef}/></div><div className="composer"><textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}} placeholder="Ask your selected local AI model…" rows={2}/><div className="composer-actions"><button className="mic-button" onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }} aria-label={speakReplies ? "Turn spoken replies off" : "Turn spoken replies on"} title={speakReplies ? "Spoken replies on" : "Spoken replies off"}>{speakReplies ? <Volume2 size={17}/> : <VolumeX size={17}/>}</button><button className={listening?'mic-button recording':'mic-button'} onClick={toggleVoice} aria-label="Voice input">{listening?<MicOff size={17}/>:<Mic size={17}/>}</button><button className="send-button" onClick={() => void send()} aria-label="Send message"><Send size={16}/></button></div></div><div className="composer-hint"> <Command size={12}/> Enter to send · Shift + Enter for a new line</div></div>
+        <section className="lower-grid"><div className="panel assistant-panel"><div className="panel-heading"><div><div className="panel-icon"><Bot size={18}/></div><div><h3>AI Assistant</h3><p>{selectedModel ? 'Connected to ' + selectedModel.replace('::', ' / ') : 'Choose a model in Models & providers'}</p></div></div><span className="beta-tag">STREAMING</span></div><div className="chat-stream">{messages.map((m,i)=><div className={'message '+m.role} key={i}><div className="message-avatar">{m.role === 'assistant' ? <Sparkles size={15}/> : 'T'}</div><div><small>{m.role === 'assistant' ? 'COMMAND CENTRE' : 'YOU'}</small><p>{m.content}</p></div></div>)}{sending && <div className="message assistant"><div className="message-avatar"><Sparkles size={15}/></div><div><small>COMMAND CENTRE</small><p>Thinking with {selectedModel.replace('::', ' / ')}…</p></div></div>}<div ref={endRef}/></div><div className="composer"><textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}} placeholder="Ask your selected local AI model…" rows={2}/><div className="composer-actions"><button className="mic-button" onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }} aria-label={speakReplies ? "Turn spoken replies off" : "Turn spoken replies on"} title={speakReplies ? "Spoken replies on" : "Spoken replies off"}>{speakReplies ? <Volume2 size={17}/> : <VolumeX size={17}/>}</button><button className={listening?'mic-button recording':'mic-button'} onClick={speechInputMode === 'offline' ? () => void toggleOfflineVoice() : toggleVoice} aria-label="Voice input">{listening?<MicOff size={17}/>:<Mic size={17}/>}</button><button className="send-button" onClick={() => void send()} aria-label="Send message"><Send size={16}/></button></div></div><div className="composer-hint"> <Command size={12}/> Enter to send · Shift + Enter for a new line</div></div>
         <div className="right-column"><div className="panel quick-panel"><div className="panel-heading"><div><div className="panel-icon"><Workflow size={18}/></div><div><h3>Quick actions</h3><p>Jump into your workspace</p></div></div></div>{[{name:'Connect an AI model',desc:'Cloud or local provider',icon:BrainCircuit},{name:'Create a workflow',desc:'Build your first automation',icon:Workflow},{name:'Explore AI agents',desc:'Set up a specialist assistant',icon:Boxes}].map(x=><button className="quick-action" key={x.name} onClick={()=>setActive(x.name==='Connect an AI model'?'Models & providers':x.name==='Create a workflow'?'Workflows':'AI agents')}><x.icon size={18}/><span><b>{x.name}</b><small>{x.desc}</small></span><Plus size={16}/></button>)}</div><div className="panel status-panel"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>System status</h3><p>Workspace services</p></div></div></div><div className="service-row"><span>Dashboard</span><b className="ok"><Check size={13}/> Operational</b></div><div className="service-row"><span>API backend</span><b className={apiStatus==='Backend online'?'ok':'pending'}><i/> {apiStatus}</b></div><div className="service-row"><span>AI providers</span><b className="pending"><i/> Not configured</b></div><div className="service-row"><span>Voice input</span><b className="ok"><Check size={13}/> Browser-ready</b></div></div><div className="tip-card"><Sparkles size={17}/><div><b>A workspace that grows with you</b><p>Next up: connect your first AI model and give your assistant a voice.</p></div></div></div></section>
         
         </>}
