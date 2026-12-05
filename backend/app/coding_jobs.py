@@ -16,7 +16,7 @@ MAX_ACTIVE_JOBS = 2
 COMMANDS = {
     "pytest": (["pytest", "-q", "-p", "no:cacheprovider"], "python"),
     "python -m pytest": (["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"], "python"),
-    "npm run build": (["npm", "run", "build"], "node"),
+    "npm run build": (["npm", "run", "build", "--", "--outDir", "/workspace/out/dist"], "node"),
     "npm test": (["npm", "test", "--", "--run"], "node"),
     "cargo test": (["cargo", "test"], "rust"),
     "go test ./...": (["go", "test", "./..."], "go"),
