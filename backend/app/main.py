@@ -255,7 +255,12 @@ async def vast_instances() -> dict:
     if not client.configured:
         raise HTTPException(status_code=503, detail="Set VAST_API_KEY in the backend environment first.")
     try:
-        return {"instances": await client.list_instances()}
+        instances = await client.list_instances()
+        for instance in instances:
+            address = runtime_manager._ssh_address(instance)
+            if address:
+                instance["ssh_host"], instance["ssh_port"] = address
+        return {"instances": instances}
     except vast_client.VastAIError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

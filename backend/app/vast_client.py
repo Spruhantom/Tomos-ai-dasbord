@@ -62,7 +62,13 @@ class VastAIClient:
     async def list_instances(self) -> list[dict[str, Any]]:
         payload = await self._request("GET", "/instances/")
         instances = payload.get("instances", [])
-        return [item for item in instances if isinstance(item, dict)] if isinstance(instances, list) else []
+        # Allowlist fields used by the UI and SSH tunnel. Never forward env, keys or tokens.
+        safe_fields = ("id", "machine_id", "actual_status", "gpu_name", "num_gpus",
+                       "gpu_ram", "cpu_cores", "cpu_ram", "dph_total", "disk_space",
+                       "ssh_host", "ssh_port", "public_ipaddr", "ports", "label",
+                       "reliability", "geolocation")
+        return [{key: item.get(key) for key in safe_fields if key in item}
+                for item in instances if isinstance(item, dict)] if isinstance(instances, list) else []
 
     async def launch_instance(self, offer_id: int, disk_gb: int = 40) -> dict[str, Any]:
         return await self._request("PUT", f"/asks/{offer_id}/", json={"image": "pytorch/pytorch:2.4.0-cuda12.4-cudnn9-runtime", "disk": disk_gb, "onstart": "nvidia-smi"})

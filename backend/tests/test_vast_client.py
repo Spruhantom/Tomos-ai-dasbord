@@ -39,3 +39,21 @@ def test_instance_state_is_allowlisted():
     client = VastAIClient("secret")
     with pytest.raises(ValueError):
         asyncio.run(client.set_instance_state(123, "destroy"))
+
+
+def test_instance_listing_redacts_environment_and_secrets(monkeypatch):
+    client = VastAIClient("secret")
+    async def fake_request(method, path, **kwargs):
+        return {"instances": [{
+            "id": 42, "actual_status": "running", "public_ipaddr": "203.0.113.4",
+            "ports": {"22/tcp": [{"HostPort": "30022"}]},
+            "env": {"TOMOS_API_KEY": "do-not-return"},
+            "api_key": "do-not-return", "ssh_keys": "private-data",
+        }]}
+    monkeypatch.setattr(client, "_request", fake_request)
+    instances = asyncio.run(client.list_instances())
+    assert instances == [{
+        "id": 42, "actual_status": "running", "public_ipaddr": "203.0.113.4",
+        "ports": {"22/tcp": [{"HostPort": "30022"}]},
+    }]
+    assert "do-not-return" not in str(instances)
