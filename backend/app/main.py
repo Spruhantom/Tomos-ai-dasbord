@@ -908,6 +908,11 @@ def _coding_call(action):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/api/coding/sandbox")
+async def coding_sandbox_status() -> dict:
+    return _coding_call(_coding.sandbox_status)
+
+
 @app.get("/api/coding/workspaces")
 async def coding_workspaces() -> dict:
     return {"workspaces": _coding_call(_coding.list)}
