@@ -20,6 +20,9 @@
 - [ ] Streaming speech-to-text
 - [x] Optional browser speech synthesis for AI replies with interrupt/cancel
 - [x] Click-to-talk browser dictation with interruption of spoken replies
+- [x] Animated holographic AI core with standby, online, listening and thinking states
+- [x] Dedicated full-screen AI Assistant and Voice Centre cockpit views
+- [x] Live voice activity visualiser, session telemetry and conversation controls
 - [ ] Voice command intent routing with confirmation for consequential actions
 
 ## Milestone 4 — Workflow and agents
@@ -30,6 +33,11 @@
 - [x] Browser-local workflow definitions and run history
 - [x] Drag-and-drop reordering on the linear workflow canvas
 - [x] Conditional branch nodes with deterministic text matching, true/false routing and explicit end-of-branch steps
+- [x] Workflow execution trace UI with per-step duration, output inspection and branch decision details
+- [x] Server-sent events for live node-started, node-completed, workflow-completed and error events
+- [x] Live workflow execution map with animated active node/connector states and highlighted branch destination
+- [x] Drag-and-drop node ordering and direct TRUE/FALSE branch destination editing in the visual map
+- [x] Surface failed nodes in the execution map and trace when a step raises an error
 - [x] Persistent SQLite storage for agent profiles
 - [x] Persistent shared workflow definitions and run history using the backend SQLite workspace
 - [x] Persistent SQLite registry for reusable instruction-only agent skills

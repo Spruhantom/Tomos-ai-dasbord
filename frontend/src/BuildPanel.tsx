@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch, Plus, Save, Sparkles, Trash2, Workflow, X } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, Bot, Boxes, Check, CirclePlay, GitBranch, GripVertical, Plus, Save, Sparkles, Trash2, Workflow, X } from 'lucide-react';
 
 type Agent = { id: string; name: string; role: string; instructions: string; provider: string; model: string; skill_ids?: string[] };
 type Node = { id: string; type: 'prompt' | 'agent' | 'output' | 'branch' | 'end'; title: string; prompt: string; agent_id: string; condition?: string; true_next?: string | null; false_next?: string | null };
-type RunRecord = { id: string; workflow_id?: string; name: string; status: string; result: string; at: string };
+type ExecutionStep = { node_id: string; type: Node['type']; title?: string; status: string; output: string; duration_ms?: number; condition?: string; matched?: boolean; selected_next?: string | null };
+type RunRecord = { id: string; workflow_id?: string; name: string; status: string; result: string; at: string; nodes?: ExecutionStep[] };
 type SavedWorkflow = { id: string; name: string; input: string; nodes: Node[]; created_at: string; updated_at: string };
 type Skill = { id: string; name: string; description: string; instructions: string; status: 'pending' | 'active' };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
@@ -35,6 +36,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const [workflowInput,setWorkflowInput]=useState('');
  const [workflowName,setWorkflowName]=useState('My first workflow');
  const [workflowResult,setWorkflowResult]=useState('');
+ const [executionSteps,setExecutionSteps]=useState<ExecutionStep[]>([]);
  const [runs,setRuns]=useState<RunRecord[]>(()=>{try{return JSON.parse(localStorage.getItem('tomos-workflow-runs')||'[]');}catch{return [];}});
  const [busyId,setBusyId]=useState('');
  const [newType,setNewType]=useState<'prompt'|'agent'|'output'|'branch'|'end'>('prompt');
@@ -69,7 +71,7 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   }catch(e){setError(e instanceof Error?e.message:'Could not load saved workflows.');}
   finally{setWorkspaceReady(true);}
  };
- const createWorkflow=()=>{setWorkflowId('workflow-'+Date.now()+'-'+Math.random().toString(36).slice(2,7));setWorkflowName('New workflow');setWorkflowInput('');setNodes(defaults);setRuns([]);setWorkflowResult('');};
+ const createWorkflow=()=>{setWorkflowId('workflow-'+Date.now()+'-'+Math.random().toString(36).slice(2,7));setWorkflowName('New workflow');setWorkflowInput('');setNodes(defaults);setRuns([]);setWorkflowResult('');setExecutionSteps([]);};
  const selectWorkflow=(id:string)=>{
   const selected=savedWorkflows.find(item=>item.id===id);if(!selected)return;
   setWorkflowId(selected.id);setWorkflowName(selected.name);setWorkflowInput(selected.input||'');setNodes(selected.nodes||defaults);setWorkflowResult('');
@@ -122,12 +124,22 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
  const runWorkflow=async()=>{
   if(!nodes.length)return setError('Add at least one workflow step.');
   if(nodes.some(n=>n.type==='agent'&&!n.agent_id))return setError('Choose an agent for every agent step.');
-  setBusyId('workflow');setError('');setWorkflowResult('');
+  setBusyId('workflow');setError('');setWorkflowResult('');setExecutionSteps([]);
   try{
-   const r=await fetch(API+'/api/workspace/workflows/'+encodeURIComponent(workflowId)+'/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:workflowName,input:workflowInput,nodes})});
-   const data=await r.json();if(!r.ok)throw new Error(data.detail||'Workflow execution failed.');
-   const result=String(data.result||'Workflow completed with no text output.');setWorkflowResult(result);
-   setRuns(old=>[data.run||{id:makeId(),workflow_id:workflowId,name:workflowName,status:data.status,result,at:new Date().toLocaleString('en-GB')},...old].slice(0,20));
+   const r=await fetch(API+'/api/workspace/workflows/'+encodeURIComponent(workflowId)+'/run/stream',{method:'POST',headers:{'Content-Type':'application/json','Accept':'text/event-stream'},body:JSON.stringify({name:workflowName,input:workflowInput,nodes})});
+   if(!r.ok){const failure=await r.json().catch(()=>({}));throw new Error(failure.detail||'Workflow execution failed.');}
+   if(!r.body)throw new Error('This browser does not support streamed workflow responses.');
+   const reader=r.body.getReader();const decoder=new TextDecoder();let buffer='';let completed=false;
+   const handleEvent=(event:{event:string;node_id?:string;type?:Node['type'];title?:string;node?:ExecutionStep;result?:string;nodes?:ExecutionStep[];run?:RunRecord;message?:string})=>{
+    if(event.event==='node_started'&&event.node_id){setExecutionSteps(current=>[...current.filter(step=>step.node_id!==event.node_id),{node_id:event.node_id!,type:event.type||'output',title:event.title,status:'running',output:''}]);}
+    else if(event.event==='node_completed'&&event.node){setExecutionSteps(current=>[...current.filter(step=>step.node_id!==event.node!.node_id),event.node!]);}
+    else if(event.event==='node_failed'&&event.node_id){setExecutionSteps(current=>[...current.filter(step=>step.node_id!==event.node_id),{node_id:event.node_id!,type:event.type||'output',title:event.title,status:'failed',output:event.message||'Step failed.'}]);}
+    else if(event.event==='completed'){completed=true;const result=String(event.result||'Workflow completed with no text output.');const trace:ExecutionStep[]=event.nodes||[];setWorkflowResult(result);setExecutionSteps(trace);setRuns(old=>[event.run||{id:makeId(),workflow_id:workflowId,name:workflowName,status:'completed',result,at:new Date().toLocaleString('en-GB'),nodes:trace},...old].slice(0,20));}
+    else if(event.event==='error')throw new Error(event.message||'Workflow execution failed.');
+   };
+   while(true){const {value,done}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});const blocks=buffer.split('\n\n');buffer=blocks.pop()||'';for(const block of blocks){const line=block.split('\n').find(part=>part.startsWith('data:'));if(line)handleEvent(JSON.parse(line.slice(5).trim()));}}
+   if(buffer.trim()){const line=buffer.split('\n').find(part=>part.startsWith('data:'));if(line)handleEvent(JSON.parse(line.slice(5).trim()));}
+   if(!completed)throw new Error('Workflow stream ended before a completion event was received.');
   }catch(e){setError(e instanceof Error?e.message:'Workflow execution failed.');}
   finally{setBusyId('');}
  };
@@ -162,6 +174,18 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
   <div className="builder-intro"><div><div className="eyebrow"><Workflow size={14}/> VISUAL AUTOMATION STUDIO</div><h2>Connect the steps.</h2><p>Build workflows with prompts, specialist agents and conditional true/false routes.</p></div><span className="builder-count">{nodes.length} STEPS</span></div>
   <div className="workflow-toolbar panel">{savedWorkflows.length>0&&<label>Saved workflow<select value={workflowId} onChange={e=>selectWorkflow(e.target.value)}>{savedWorkflows.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}<button className="subtle-button" onClick={createWorkflow}><Plus size={14}/> New workflow</button><label>Workflow name<input value={workflowName} onChange={e=>setWorkflowName(e.target.value)}/></label><label className="workflow-input-label">Starting task<input value={workflowInput} onChange={e=>setWorkflowInput(e.target.value)} placeholder="What should this workflow accomplish?"/></label><button className="hero-button run-workflow" onClick={()=>void runWorkflow()} disabled={busyId==='workflow'}><CirclePlay size={16}/>{busyId==='workflow'?'Running workflow…':'Run workflow'}</button></div>
   <div className="workflow-builder panel"><div className="workflow-canvas-head"><div><h3><GitBranch size={17}/> Workflow canvas</h3><p>Arrange steps in the order they should run</p></div><div className="add-node-control"><select value={newType} onChange={e=>setNewType(e.target.value as Node['type'])}><option value="prompt">Prompt step</option><option value="agent">Agent step</option><option value="output">Output step</option><option value="branch">Condition branch</option><option value="end">End branch</option></select><button className="subtle-button" onClick={addNode}><Plus size={14}/> Add step</button></div></div>
+   <div className="workflow-graph" aria-label="Workflow execution graph">
+    <div className="workflow-graph-heading"><div><b>Execution map</b><small>Live path through your workflow</small></div><span>{executionSteps.filter(step=>step.status==='completed').length}/{nodes.length} DONE</span></div>
+    <div className="workflow-graph-list">{nodes.map((node,index)=>{const step=executionSteps.find(item=>item.node_id===node.id);const state=step?.status||'waiting';const next=nodes[index+1];const trueTarget=nodes.find(item=>item.id===(node.true_next||next?.id));const falseTarget=nodes.find(item=>item.id===(node.false_next||next?.id));return <div className={draggedIndex===index?'graph-node-wrap graph-dragging':'graph-node-wrap'} key={node.id} draggable onDragStart={event=>{setDraggedIndex(index);event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',node.id);}} onDragOver={event=>{event.preventDefault();event.dataTransfer.dropEffect='move';}} onDrop={event=>{event.preventDefault();if(draggedIndex!==null&&draggedIndex!==index){setNodes(current=>{const copy=[...current];const [moved]=copy.splice(draggedIndex,1);copy.splice(index,0,moved);return copy;});}setDraggedIndex(null);}} onDragEnd={()=>setDraggedIndex(null)}>
+      <article className={`graph-node graph-${state} graph-type-${node.type}`}><span className="graph-drag-handle" title="Drag to rearrange"><GripVertical size={17}/></span><div className="graph-node-symbol">{node.type==='agent'?<Bot size={16}/>:node.type==='branch'?<GitBranch size={16}/>:node.type==='end'?<Check size={16}/>:node.type==='prompt'?<Sparkles size={16}/>:<Save size={16}/>}</div><div className="graph-node-copy"><b>{node.title||node.type}</b><small>{node.type.toUpperCase()} · {state==='running'?'RUNNING':state==='completed'?'COMPLETED':state==='failed'?'FAILED':'WAITING'}</small></div><span className="graph-node-state">{state==='completed'?<Check size={15}/>:state==='running'?<Activity size={15}/>:state==='failed'?<X size={15}/>:String(index+1).padStart(2,'0')}</span></article>
+      {node.type==='branch'&&<div className="graph-branch-routes">
+       <label className={step?.selected_next===(trueTarget?.id||null)?'graph-route selected true-route':'graph-route true-route'}><b>TRUE →</b><span>{trueTarget?.title||'Next step'}</span><select aria-label={`TRUE destination for ${node.title}`} value={node.true_next||''} onChange={event=>updateNode(node.id,{true_next:event.target.value||null})}><option value="">Next step in order</option>{nodes.filter(target=>target.id!==node.id).map(target=><option key={target.id} value={target.id}>{target.title||target.type}</option>)}</select></label>
+       <label className={step?.selected_next===(falseTarget?.id||null)?'graph-route selected false-route':'graph-route false-route'}><b>FALSE →</b><span>{falseTarget?.title||'Next step'}</span><select aria-label={`FALSE destination for ${node.title}`} value={node.false_next||''} onChange={event=>updateNode(node.id,{false_next:event.target.value||null})}><option value="">Next step in order</option>{nodes.filter(target=>target.id!==node.id).map(target=><option key={target.id} value={target.id}>{target.title||target.type}</option>)}</select></label>
+      </div>}
+      {index<nodes.length-1&&<div className={state==='completed'?'graph-edge edge-complete':state==='running'?'graph-edge edge-running':'graph-edge'}><span/></div>}
+    </div>})}</div>
+    {!nodes.length&&<p className="graph-empty">Add workflow steps to see the execution map.</p>}
+   </div>
    <div className="workflow-nodes">{nodes.map((node,index)=><div className={draggedIndex===index?'workflow-node-wrap is-dragging':'workflow-node-wrap'} key={node.id} draggable onDragStart={event=>{setDraggedIndex(index);event.dataTransfer.effectAllowed='move';}} onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();if(draggedIndex!==null&&draggedIndex!==index){setNodes(current=>{const copy=[...current];const [moved]=copy.splice(draggedIndex,1);copy.splice(index,0,moved);return copy;});}setDraggedIndex(null);}} onDragEnd={()=>setDraggedIndex(null)}><article className={'workflow-node node-'+node.type}><div className="workflow-node-top"><span className="node-type-icon">{node.type==='prompt'?<Sparkles size={17}/>:node.type==='agent'?<Bot size={17}/>:node.type==='branch'||node.type==='end'?<GitBranch size={17}/>:<Save size={17}/> }</span><div className="node-heading"><small>STEP {String(index+1).padStart(2,'0')} · {node.type.toUpperCase()}</small><input value={node.title} onChange={e=>updateNode(node.id,{title:e.target.value})}/></div><div className="node-controls"><button onClick={()=>moveNode(index,-1)} disabled={index===0} title="Move up"><ArrowUp size={14}/></button><button onClick={()=>moveNode(index,1)} disabled={index===nodes.length-1} title="Move down"><ArrowDown size={14}/></button><button onClick={()=>setNodes(n=>n.filter(x=>x.id!==node.id))} title="Remove step"><X size={14}/></button></div></div>
     {node.type==='prompt'&&<textarea rows={3} value={node.prompt} onChange={e=>updateNode(node.id,{prompt:e.target.value})} placeholder="Instructions added to the workflow context…"/>}
     {node.type==='agent'&&<label className="node-agent-select">Choose specialist<select value={node.agent_id} onChange={e=>updateNode(node.id,{agent_id:e.target.value})}><option value="">Select an agent…</option>{agents.map(agent=><option value={agent.id} key={agent.id}>{agent.name} — {agent.role}</option>)}</select>{!agents.length&&<small>Create an agent in the AI agents section first.</small>}</label>}
@@ -171,10 +195,18 @@ export default function BuildPanel({ mode, selectedModel }: { mode: 'workflows' 
    {!nodes.length&&<div className="builder-empty"><Workflow size={28}/><b>No workflow steps</b><p>Add a prompt, agent or output step to start building.</p></div>}
   </div>
   {error&&<div className="builder-error">{error}</div>}
-  {workflowResult&&<div className="panel workflow-result"><div className="workflow-result-title"><Check size={17}/><div><b>Workflow completed</b><small>{workflowName}</small></div></div><p>{workflowResult}</p></div>}
+  {busyId==='workflow'&&<div className="panel execution-live"><Activity size={16}/><div><b>Workflow running</b><small>Receiving live node updates from the backend…</small></div></div>}
+   {workflowResult&&<div className="panel workflow-result"><div className="workflow-result-title"><Check size={17}/><div><b>Workflow completed</b><small>{workflowName} · {executionSteps.length} steps executed</small></div></div><p>{workflowResult}</p></div>}
+   {(executionSteps.length>0||busyId==='workflow')&&<div className="panel execution-trace"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>Execution trace</h3><p>Step results, branch decisions and execution time</p></div></div><span className="beta-tag">{executionSteps.filter(step=>step.status==='completed').length} COMPLETED · {executionSteps.filter(step=>step.status==='running').length} RUNNING</span></div>
+    {executionSteps.map((step,index)=>{const node=nodes.find(item=>item.id===step.node_id);return <article className="trace-step" key={step.node_id}><div className="trace-step-top"><span className="trace-step-number">{String(index+1).padStart(2,'0')}</span><div className="trace-step-title"><b>{step.title||node?.title||step.node_id}</b><small>{step.type.toUpperCase()} · {step.status==='running'?'RUNNING':step.status.toUpperCase()}</small></div><span className="trace-duration">{typeof step.duration_ms==='number'?`${step.duration_ms} ms`:step.status==='running'?'LIVE':'—'}</span></div>
+     {step.type==='branch'&&<div className="trace-branch"><span className={step.matched?'trace-true':'trace-false'}>{step.matched?'TRUE':'FALSE'}</span><span>Condition: “{step.condition}”</span><span>Next: {nodes.find(item=>item.id===step.selected_next)?.title||step.selected_next||'Workflow end'}</span></div>}
+     {step.output&&<details className="trace-output"><summary>View step output</summary><p>{step.output}</p></details>}
+    </article>})}
+    {busyId==='workflow'&&<div className="trace-pending"><span className="trace-pulse"/> Execution is in progress. Detailed steps appear when the backend returns the run trace.</div>}
+   </div>}
   <div className="panel run-history"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>Run history</h3><p>Recent executions stored by the shared backend</p></div></div><span className="beta-tag">{runs.length} RUNS</span></div>
    {!runs.length?<p className="builder-muted">Your workflow runs will appear here.</p>:runs.map(run=><div className="run-history-row" key={run.id}><div><b>{run.name}</b><small>{run.at}</small></div><span className="run-complete"><Check size={13}/>{run.status}</span><p>{run.result}</p></div>)}
   </div>
-  <p className="builder-footnote">Workflow definitions and execution history are saved in the backend SQLite workspace and are available to connected web and desktop clients. Branching and conditional nodes are planned next.</p>
+  <p className="builder-footnote">Workflow definitions, execution traces and run history are saved in the backend SQLite workspace and are available to connected web and desktop clients. The execution map updates live as the backend streams node progress and branch decisions.</p>
  </section>;
 }

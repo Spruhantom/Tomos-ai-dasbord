@@ -31,6 +31,7 @@ def test_branch_routes_to_true_path_and_stops_at_end_node():
     assert decision["matched"] is True
     assert decision["selected_next"] == "approved"
     assert result["nodes"][-1]["node_id"] == "approved-end"
+    assert all(isinstance(node["duration_ms"], (int, float)) and node["duration_ms"] >= 0 for node in result["nodes"])
 
 
 def test_branch_routes_to_false_path():
@@ -65,3 +66,48 @@ def test_branch_cycle_is_rejected():
 
     assert response.status_code == 422
     assert "cycle" in response.json()["detail"].lower()
+
+
+def test_saved_workflow_streams_live_node_events_and_persists_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "_workflow_store", main.WorkflowStore(str(tmp_path / "workflows.sqlite3")))
+    client = TestClient(main.app)
+    response = client.post(
+        "/api/workspace/workflows/stream-test/run/stream",
+        json=payload(""),
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        __import__("json").loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert events[0]["event"] == "node_started"
+    assert any(event["event"] == "node_completed" for event in events)
+    completed = events[-1]
+    assert completed["event"] == "completed"
+    assert completed["run"]["workflow_id"] == "stream-test"
+    assert all("duration_ms" in node for node in completed["nodes"])
+
+
+def test_saved_workflow_stream_reports_execution_errors(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "_workflow_store", main.WorkflowStore(str(tmp_path / "error-workflows.sqlite3")))
+    request = payload("")
+    request["nodes"][0]["prompt"] = ""
+    response = TestClient(main.app).post(
+        "/api/workspace/workflows/stream-error/run/stream",
+        json=request,
+    )
+    assert response.status_code == 200
+    events = [
+        __import__("json").loads(line[6:])
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert any(event["event"] == "node_failed" for event in events)
+    failed = next(event for event in events if event["event"] == "node_failed")
+    assert failed["node_id"] == "context"
+    assert "empty" in failed["message"].lower()
+    assert events[-1]["event"] == "error"
+    assert "empty" in events[-1]["message"].lower()

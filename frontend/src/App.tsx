@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ModelsPanel from './ModelsPanel';
 import BuildPanel from './BuildPanel';
-import { Activity, AudioLines, Bot, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X } from 'lucide-react';
+import { Activity, AudioLines, Bot, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; content: string };
 type SpeechRecognitionLike = {
@@ -10,6 +10,8 @@ type SpeechRecognitionLike = {
   start(): void; stop(): void;
 };
 declare global { interface Window { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike } }
+
+const fortyBars = Array.from({ length: 40 }, (_, index) => index);
 
 const nav = [
   { label: 'Workspace', items: [{ name: 'Overview', icon: LayoutDashboard }, { name: 'AI Assistant', icon: Bot }, { name: 'Voice centre', icon: Headphones }] },
@@ -59,6 +61,11 @@ export default function App() {
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
     rec.start(); setListening(true);
+  };
+
+  const clearConversation = () => {
+    window.speechSynthesis?.cancel();
+    setMessages([{ role: 'assistant', content: 'Conversation cleared. TomOS AI is ready for your next request.' }]);
   };
 
   const send = async () => {
@@ -118,8 +125,38 @@ export default function App() {
         <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> YOUR INTELLIGENCE HUB</div><h1>{active === 'Overview' ? 'Your command centre.' : active + '.'}</h1><p>One workspace for your ideas, AI models and everyday workflows.</p></div><button className="date-chip"><Activity size={15}/> System overview</button></section>
         {active === "Models & providers" && <ModelsPanel />}
         {(active === "Workflows" || active === "AI agents") && <BuildPanel mode={active === "Workflows" ? "workflows" : "agents"} selectedModel={selectedModel} />}
-        {active !== "Models & providers" && active !== "Workflows" && active !== "AI agents" && <>
-        <section className="hero-card"><div className="hero-copy"><div className="live-label"><span/> READY WHEN YOU ARE</div><h2>Think bigger.<br/><em>Make it happen.</em></h2><p>Your voice-first AI workspace is ready. Connect a local model or speak a request.</p><button className="hero-button" onClick={toggleVoice}>{listening ? <MicOff size={17}/> : <Mic size={17}/>} {listening ? 'Stop listening' : 'Talk to your assistant'}</button></div><div className="orb-wrap"><div className="orb-ring ring-one"/><div className="orb-ring ring-two"/><div className="orb"><AudioLines size={48}/></div><div className="orb-caption"><span/> VOICE INTERFACE</div></div><div className="hero-glow"/></section>
+        {(active === "AI Assistant" || active === "Voice centre") && <section className={`ai-cockpit ${active === 'Voice centre' ? 'voice-cockpit' : ''}`}>
+          <div className="cockpit-topline"><div><div className="eyebrow"><Sparkles size={14}/> TOMOS INTELLIGENCE INTERFACE</div><h1>{active === 'Voice centre' ? 'Voice command.' : 'At your service.'}</h1><p>{active === 'Voice centre' ? 'Speak naturally. Your assistant is listening when you are.' : 'A live interface for your connected AI intelligence.'}</p></div><div className="cockpit-live"><span className={apiStatus === 'Backend online' ? 'live-dot' : 'idle-dot'}/>{apiStatus.toUpperCase()}</div></div>
+          <div className="cockpit-grid">
+            <div className="cockpit-core-panel">
+              <div className={`cockpit-core ai-core-wrap ${listening ? 'core-listening' : sending ? 'core-thinking' : selectedModel ? 'core-online' : 'core-standby'}`} role="img" aria-label={listening ? 'TomOS AI is listening' : sending ? 'TomOS AI is thinking' : selectedModel ? 'TomOS AI is online' : 'TomOS AI is standing by'}>
+                <div className="core-orbit orbit-a"/><div className="core-orbit orbit-b"/><div className="core-orbit orbit-c"/><div className="core-halo"/>
+                <div className="core-eye"><div className="core-eye-glass"><div className="core-pupil"/><div className="core-glint"/></div><div className="core-crosshair crosshair-x"/><div className="core-crosshair crosshair-y"/></div>
+                <div className="core-scanline"/><div className="core-data data-top">TOMOS / CORE 01</div><div className="core-data data-bottom">{listening ? 'AUDIO INPUT ACTIVE' : sending ? 'GENERATING RESPONSE' : selectedModel ? 'NEURAL LINK READY' : 'AWAITING MODEL'}</div>
+              </div>
+              <div className="cockpit-state"><span className={listening ? 'state-listening' : sending ? 'state-thinking' : 'state-idle'}/><b>{listening ? 'Listening to you' : sending ? 'Processing your request' : selectedModel ? 'AI system online' : 'System standing by'}</b><small>{selectedModel ? selectedModel.replace('::', ' / ') : 'Connect a model to begin'}</small></div>
+              <div className={`voice-wave ${listening ? 'wave-active' : sending ? 'wave-thinking' : ''}`} aria-label="Voice activity visualiser">{fortyBars.map((_, i) => <i key={i} style={{'--bar': (i % 7) + 1} as React.CSSProperties}/>)}</div>
+              <div className="cockpit-controls">
+                <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={toggleVoice}><Mic size={17}/>{listening ? 'Stop listening' : 'Speak to TomOS'}</button>
+                <button className={speakReplies ? 'cockpit-control active' : 'cockpit-control'} onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }}><Volume2 size={16}/>{speakReplies ? 'Voice replies on' : 'Voice replies off'}</button>
+              </div>
+              <div className="cockpit-telemetry"><div><Radio size={14}/><span>INPUT</span><b>{listening ? 'ACTIVE' : 'STANDBY'}</b></div><div><Cpu size={14}/><span>ENGINE</span><b>{sending ? 'WORKING' : selectedModel ? 'READY' : 'IDLE'}</b></div><div><Activity size={14}/><span>SESSION</span><b>{messages.length} MESSAGES</b></div></div>
+            </div>
+            <div className="cockpit-chat panel">
+              <div className="cockpit-chat-head"><div><div className="panel-icon"><Bot size={18}/></div><div><h3>Conversation</h3><p>{selectedModel ? selectedModel.replace('::', ' / ') : 'No model selected'}</p></div></div><button className="cockpit-clear" onClick={clearConversation} title="Clear conversation" aria-label="Clear conversation"><Trash2 size={15}/></button></div>
+              <div className="cockpit-messages">{messages.map((m,i)=><div className={`cockpit-message ${m.role}`} key={i}><div className="message-avatar">{m.role === 'assistant' ? <Sparkles size={14}/> : 'T'}</div><div><small>{m.role === 'assistant' ? 'TOMOS AI' : 'YOU'}</small><p>{m.content || (sending && i === messages.length - 1 ? 'Thinking…' : '')}</p></div></div>)}<div ref={endRef}/></div>
+              <div className="cockpit-composer"><textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();void send();}}} placeholder="Send a command to your AI…" rows={2}/><button className="cockpit-send" onClick={() => void send()} disabled={sending || !input.trim()} aria-label="Send command"><Send size={17}/></button></div>
+              <div className="cockpit-chat-foot"><span><Command size={12}/> Enter to send · Shift + Enter for a new line</span><span>{sending ? 'GENERATING' : 'LIVE SESSION'}</span></div>
+            </div>
+          </div>
+        </section>}
+        {active !== "Models & providers" && active !== "Workflows" && active !== "AI agents" && active !== "AI Assistant" && active !== "Voice centre" && <>
+        <section className="hero-card"><div className="hero-copy"><div className="live-label"><span/> READY WHEN YOU ARE</div><h2>Think bigger.<br/><em>Make it happen.</em></h2><p>Your voice-first AI workspace is ready. Connect a local model or speak a request.</p><button className="hero-button" onClick={toggleVoice}>{listening ? <MicOff size={17}/> : <Mic size={17}/>} {listening ? 'Stop listening' : 'Talk to your assistant'}</button></div><div className={`orb-wrap ai-core-wrap ${listening ? 'core-listening' : sending ? 'core-thinking' : selectedModel ? 'core-online' : 'core-standby'}`} role="img" aria-label={listening ? 'TomOS AI is listening' : sending ? 'TomOS AI is thinking' : selectedModel ? 'TomOS AI is online' : 'TomOS AI is standing by'}>
+            <div className="core-orbit orbit-a"/><div className="core-orbit orbit-b"/><div className="core-orbit orbit-c"/>
+            <div className="core-halo"/><div className="core-eye"><div className="core-eye-glass"><div className="core-pupil"/><div className="core-glint"/></div><div className="core-crosshair crosshair-x"/><div className="core-crosshair crosshair-y"/></div>
+            <div className="core-scanline"/><div className="core-data data-top">TOMOS / INTELLIGENCE</div><div className="core-data data-bottom">{listening ? 'AUDIO INPUT ACTIVE' : sending ? 'PROCESSING REQUEST' : selectedModel ? 'NEURAL LINK READY' : 'AWAITING CONNECTION'}</div>
+            <div className="orb-caption"><span/> {listening ? 'LISTENING' : sending ? 'THINKING' : selectedModel ? 'AI ONLINE' : 'AI STANDBY'}</div>
+          </div><div className="hero-glow"/></section>
         <section className="stats-grid"><div className="stat-card"><div className="stat-top"><span>AI PROVIDERS</span><BrainCircuit size={17}/></div><strong>0 <small>connected</small></strong><p>Connect cloud or local models</p></div><div className="stat-card"><div className="stat-top"><span>ACTIVE AGENTS</span><Bot size={17}/></div><strong>0 <small>running</small></strong><p>Your specialised AI workforce</p></div><div className="stat-card"><div className="stat-top"><span>WORKFLOWS</span><Workflow size={17}/></div><strong>0 <small>created</small></strong><p>Automate your repeatable tasks</p></div><div className="stat-card"><div className="stat-top"><span>USAGE</span><Gauge size={17}/></div><strong>— <small>tokens</small></strong><p>Usage appears when models connect</p></div></section>
         <section className="lower-grid"><div className="panel assistant-panel"><div className="panel-heading"><div><div className="panel-icon"><Bot size={18}/></div><div><h3>AI Assistant</h3><p>{selectedModel ? 'Connected to ' + selectedModel.replace('::', ' / ') : 'Choose a model in Models & providers'}</p></div></div><span className="beta-tag">STREAMING</span></div><div className="chat-stream">{messages.map((m,i)=><div className={'message '+m.role} key={i}><div className="message-avatar">{m.role === 'assistant' ? <Sparkles size={15}/> : 'T'}</div><div><small>{m.role === 'assistant' ? 'COMMAND CENTRE' : 'YOU'}</small><p>{m.content}</p></div></div>)}{sending && <div className="message assistant"><div className="message-avatar"><Sparkles size={15}/></div><div><small>COMMAND CENTRE</small><p>Thinking with {selectedModel.replace('::', ' / ')}…</p></div></div>}<div ref={endRef}/></div><div className="composer"><textarea value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}}} placeholder="Ask your selected local AI model…" rows={2}/><div className="composer-actions"><button className="mic-button" onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }} aria-label={speakReplies ? "Turn spoken replies off" : "Turn spoken replies on"} title={speakReplies ? "Spoken replies on" : "Spoken replies off"}>{speakReplies ? <Volume2 size={17}/> : <VolumeX size={17}/>}</button><button className={listening?'mic-button recording':'mic-button'} onClick={toggleVoice} aria-label="Voice input">{listening?<MicOff size={17}/>:<Mic size={17}/>}</button><button className="send-button" onClick={() => void send()} aria-label="Send message"><Send size={16}/></button></div></div><div className="composer-hint"> <Command size={12}/> Enter to send · Shift + Enter for a new line</div></div>
         <div className="right-column"><div className="panel quick-panel"><div className="panel-heading"><div><div className="panel-icon"><Workflow size={18}/></div><div><h3>Quick actions</h3><p>Jump into your workspace</p></div></div></div>{[{name:'Connect an AI model',desc:'Cloud or local provider',icon:BrainCircuit},{name:'Create a workflow',desc:'Build your first automation',icon:Workflow},{name:'Explore AI agents',desc:'Set up a specialist assistant',icon:Boxes}].map(x=><button className="quick-action" key={x.name} onClick={()=>setActive(x.name==='Connect an AI model'?'Models & providers':x.name==='Create a workflow'?'Workflows':'AI agents')}><x.icon size={18}/><span><b>{x.name}</b><small>{x.desc}</small></span><Plus size={16}/></button>)}</div><div className="panel status-panel"><div className="panel-heading"><div><div className="panel-icon"><Activity size={18}/></div><div><h3>System status</h3><p>Workspace services</p></div></div></div><div className="service-row"><span>Dashboard</span><b className="ok"><Check size={13}/> Operational</b></div><div className="service-row"><span>API backend</span><b className={apiStatus==='Backend online'?'ok':'pending'}><i/> {apiStatus}</b></div><div className="service-row"><span>AI providers</span><b className="pending"><i/> Not configured</b></div><div className="service-row"><span>Voice input</span><b className="ok"><Check size={13}/> Browser-ready</b></div></div><div className="tip-card"><Sparkles size={17}/><div><b>A workspace that grows with you</b><p>Next up: connect your first AI model and give your assistant a voice.</p></div></div></div></section>
