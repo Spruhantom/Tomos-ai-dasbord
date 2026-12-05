@@ -259,3 +259,81 @@ def test_hmac_audit_rejects_legacy_unsigned_records(tmp_path, monkeypatch):
     monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"k" * 32).decode())
     with pytest.raises(SandboxUnavailable, match="integrity verification"):
         runner._audit({"event": "new"})
+
+
+def test_source_snapshot_is_read_only_and_output_is_separate(tmp_path):
+    import stat
+    from app.source_snapshot import create_source_snapshot, remove_source_snapshot
+
+    source = tmp_path / "repo"
+    (source / ".git").mkdir(parents=True)
+    (source / "src").mkdir()
+    (source / "src" / "main.py").write_text("print('safe')", encoding="utf-8")
+    (source / ".git" / "config").write_text("private", encoding="utf-8")
+    snapshot, output = create_source_snapshot(source, tmp_path / "artifacts" / "source",
+                                               tmp_path / "artifacts" / "output")
+    assert (snapshot / "src" / "main.py").read_text() == "print('safe')"
+    assert not (snapshot / ".git").exists()
+    assert stat.S_IMODE((snapshot / "src" / "main.py").stat().st_mode) & 0o222 == 0
+    assert output.is_dir() and stat.S_IMODE(output.stat().st_mode) == 0o700
+    remove_source_snapshot(snapshot)
+    assert not snapshot.exists()
+    assert output.exists()
+
+
+def test_source_snapshot_rejects_symbolic_links(tmp_path):
+    from app.source_snapshot import create_source_snapshot
+
+    source = tmp_path / "repo"
+    source.mkdir()
+    target = tmp_path / "outside"
+    target.write_text("outside", encoding="utf-8")
+    (source / "link").symlink_to(target)
+    with pytest.raises(ValueError, match="symbolic links"):
+        create_source_snapshot(source, tmp_path / "snapshot", tmp_path / "output")
+
+
+def test_sandbox_command_mounts_source_read_only_and_output_separately(tmp_path, monkeypatch):
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    source = tmp_path / "snapshot"
+    output = tmp_path / "output"
+    source.mkdir()
+    output.mkdir()
+    command = runner._command(["pytest", "-q"], source, source_read_only=True, output_dir=output)
+    assert ["--ro-bind", str(source), "/workspace/src"] == command[
+        command.index("--ro-bind", command.index("--dir")):
+        command.index("--ro-bind", command.index("--dir")) + 3
+    ]
+    assert ["--bind", str(output), "/workspace/out"] == command[
+        command.index("--bind"):command.index("--bind") + 3
+    ]
+    assert command[command.index("--chdir") + 1] == "/workspace/src"
+
+
+def test_hmac_audit_rotation_preserves_chain_across_segments(tmp_path, monkeypatch):
+    import base64, json
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"r" * 32).decode())
+    monkeypatch.setenv("TOMOS_AUDIT_ROTATE_BYTES", "1024")
+    runner = SandboxRunner(tmp_path)
+    runner._audit({"event": "large", "payload": "x" * 1400})
+    segments = sorted((tmp_path / "audit-segments").glob("segment-*.jsonl"))
+    assert len(segments) == 1
+    first = json.loads(segments[0].read_text().splitlines()[0])
+    runner._audit({"event": "after-rotation"})
+    second = json.loads(runner.audit_path.read_text().splitlines()[0])
+    assert second["integrity"]["prev"] == first["integrity"]["mac"]
+
+
+def test_required_external_audit_anchor_fails_closed_on_rotation(tmp_path, monkeypatch):
+    import base64
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"a" * 32).decode())
+    monkeypatch.setenv("TOMOS_AUDIT_ROTATE_BYTES", "1024")
+    monkeypatch.setenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "1")
+    monkeypatch.delenv("TOMOS_AUDIT_ANCHOR_URL", raising=False)
+    runner = SandboxRunner(tmp_path)
+    with pytest.raises(SandboxUnavailable, match="anchoring is required"):
+        runner._audit({"event": "large", "payload": "x" * 1400})
+    assert list((tmp_path / "audit-segments").glob("segment-*.jsonl"))
