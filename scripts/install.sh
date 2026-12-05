@@ -91,6 +91,8 @@ After=network.target
 Type=simple
 WorkingDirectory=$APP_DIR/backend
 Environment=TOMOS_DATA_DIR=$DATA_DIR
+Environment=TOMOS_PIPER_BIN=$APP_DIR/backend/.venv/bin/piper
+Environment=PATH=$APP_DIR/backend/.venv/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
 ExecStart=$APP_DIR/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
 Restart=on-failure
