@@ -12,6 +12,7 @@ import platform
 import shutil
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from typing import Sequence
 
@@ -35,6 +36,8 @@ class SandboxRunner:
         self._bwrap = shutil.which("bwrap")
         self._probe_cache: bool | None = None
         self._probe_reason: str | None = None
+        configured_root = os.getenv("TOMOS_CGROUP_ROOT", "").strip()
+        self._cgroup_root = Path(configured_root).absolute() if configured_root else None
 
     def _probe_runtime(self) -> bool:
         """Verify that bwrap can actually create the required namespaces."""
@@ -59,27 +62,111 @@ class SandboxRunner:
             self._probe_reason = f"Bubblewrap namespace probe failed: {exc}"
         return self._probe_cache
 
+    def _cgroup_info(self) -> dict:
+        required = os.getenv("TOMOS_CGROUP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
+        if self._cgroup_root is None:
+            return {"configured": False, "available": False, "required": required,
+                    "reason": "TOMOS_CGROUP_ROOT is not configured."}
+        root = self._cgroup_root
+        current = Path(root.anchor)
+        for part in root.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                return {"configured": True, "available": False, "required": required,
+                        "reason": "Cgroup root must not contain symbolic links."}
+        controllers_file = root / "cgroup.controllers"
+        try:
+            if not root.is_dir() or not controllers_file.is_file():
+                raise OSError("Configured path is not a delegated cgroup v2 directory.")
+            controllers = set(controllers_file.read_text(encoding="ascii").split())
+            missing = {"cpu", "memory", "pids"} - controllers
+            if missing:
+                raise OSError("Missing delegated controllers: " + ", ".join(sorted(missing)))
+            return {"configured": True, "available": True, "required": required,
+                    "root": str(root), "controllers": sorted(controllers), "reason": None}
+        except OSError as exc:
+            return {"configured": True, "available": False, "required": required,
+                    "reason": str(exc)}
+
+    def _create_job_cgroup(self) -> Path | None:
+        info = self._cgroup_info()
+        if not info["configured"]:
+            if info["required"]:
+                raise SandboxUnavailable("Cgroup v2 limits are required but TOMOS_CGROUP_ROOT is not configured.")
+            return None
+        if not info["available"]:
+            raise SandboxUnavailable("Cgroup v2 is configured but unavailable: " + info["reason"])
+        job = self._cgroup_root / ("tomos-" + uuid.uuid4().hex)
+        try:
+            job.mkdir(mode=0o700)
+            required_files = ("cgroup.procs", "cgroup.kill", "memory.max", "pids.max", "cpu.max")
+            if any(not (job / name).exists() for name in required_files):
+                raise OSError("Delegated cgroup does not expose required v2 control files.")
+            (job / "memory.max").write_text(str(2 * 1024**3), encoding="ascii")
+            (job / "pids.max").write_text("64", encoding="ascii")
+            (job / "cpu.max").write_text("200000 100000", encoding="ascii")
+            swap = job / "memory.swap.max"
+            if swap.exists():
+                swap.write_text("0", encoding="ascii")
+            oom_group = job / "memory.oom.group"
+            if oom_group.exists():
+                oom_group.write_text("1", encoding="ascii")
+            return job
+        except OSError as exc:
+            try:
+                job.rmdir()
+            except OSError:
+                pass
+            raise SandboxUnavailable(f"Could not configure per-execution cgroup limits: {exc}") from exc
+
+    @staticmethod
+    def _attach_cgroup(job: Path) -> None:
+        (job / "cgroup.procs").write_text(str(os.getpid()), encoding="ascii")
+
+    @staticmethod
+    def _kill_cgroup(job: Path) -> None:
+        try:
+            (job / "cgroup.kill").write_text("1", encoding="ascii")
+        except OSError as exc:
+            raise SandboxUnavailable(f"Could not terminate remaining sandbox processes: {exc}") from exc
+
+    @staticmethod
+    def _remove_cgroup(job: Path) -> None:
+        try:
+            job.rmdir()
+        except OSError as exc:
+            raise SandboxUnavailable(f"Could not remove the per-run cgroup: {exc}") from exc
+
     def status(self) -> dict:
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         linux = platform.system() == "Linux"
         available = bool(linux and self._probe_runtime())
-        reason = None if enabled and available else (
+        cgroup = self._cgroup_info()
+        cgroup_ok = cgroup["available"] or (not cgroup["required"] and not cgroup["configured"])
+        ready = enabled and available and cgroup_ok
+        reason = None if ready else (
             "Enable with TOMOS_SANDBOX_ENABLED=1 after bubblewrap namespace support passes its runtime probe."
-            if linux and not enabled and available else
+            if linux and not enabled and available and cgroup_ok else
+            "Cgroup v2 is required but unavailable: " + cgroup["reason"]
+            if linux and not cgroup_ok else
             (self._probe_reason or "Bubblewrap namespace support is unavailable.")
             if linux else "The initial sandbox runner supports Linux only; execution is disabled."
         )
         return {
             "enabled": enabled,
             "available": available,
-            "ready": enabled and available,
+            "ready": ready,
+            "cgroup": cgroup,
             "platform": platform.system().lower(),
             "runtime": "bubblewrap" if available else None,
             "network": "disabled",
             "workspace_access": "read-write only",
             "home_and_credentials": "not mounted",
             "resource_limits": {"cpu_seconds": 300, "memory_bytes": 2147483648,
-                                "file_bytes": 268435456, "open_files": 128, "processes": 64},
+                                "file_bytes": 268435456, "open_files": 128, "processes": 64,
+                                "cgroup_cpu_quota": "2 CPUs" if cgroup["available"] else None,
+                                "cgroup_memory_bytes": 2147483648 if cgroup["available"] else None,
+                                "cgroup_processes": 64 if cgroup["available"] else None},
             "reason": reason,
             "runtime_probe": "passed" if available else "failed",
         }
@@ -143,26 +230,51 @@ class SandboxRunner:
         started = time.monotonic()
         # Prove the audit destination is writable before launching untrusted code.
         # A post-execution audit failure is too late to preserve the fail-closed policy.
-        self._audit({"timestamp": time.time(), "argv": list(argv),
-                     "workspace": str(workspace.absolute()), "status": "started",
-                     "network": "disabled"})
+        job_cgroup = self._create_job_cgroup()
+        try:
+            self._audit({"timestamp": time.time(), "argv": list(argv),
+                         "workspace": str(workspace.absolute()), "status": "started",
+                         "network": "disabled", "cgroup": str(job_cgroup) if job_cgroup else None})
+        except SandboxUnavailable:
+            if job_cgroup is not None:
+                try:
+                    self._kill_cgroup(job_cgroup)
+                finally:
+                    self._remove_cgroup(job_cgroup)
+            raise
+        def child_setup() -> None:
+            self._limits()
+            if job_cgroup is not None:
+                self._attach_cgroup(job_cgroup)
         try:
             result = subprocess.run(
                 command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
                 text=True, capture_output=True, timeout=timeout, shell=False,
-                preexec_fn=self._limits,
+                preexec_fn=child_setup,
             )
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "returncode": result.returncode, "duration_seconds": round(time.monotonic()-started, 3),
-                         "network": "disabled"})
+                         "network": "disabled", "cgroup": str(job_cgroup) if job_cgroup else None})
             if result.returncode:
                 raise SandboxUnavailable((result.stderr or result.stdout or "Sandbox command failed")[-3000:])
             return result
         except subprocess.TimeoutExpired as exc:
+            if job_cgroup is not None:
+                self._kill_cgroup(job_cgroup)
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
-                         "status": "timeout", "duration_seconds": round(time.monotonic()-started, 3)})
+                         "status": "timeout", "duration_seconds": round(time.monotonic()-started, 3),
+                         "cgroup": str(job_cgroup) if job_cgroup else None})
             raise SandboxUnavailable("Sandbox command timed out and was terminated.") from exc
-        except OSError as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
+            if job_cgroup is not None:
+                self._kill_cgroup(job_cgroup)
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
-                         "status": "launch_error", "error": str(exc)[:1000]})
+                         "status": "launch_error", "error": str(exc)[:1000],
+                         "cgroup": str(job_cgroup) if job_cgroup else None})
             raise SandboxUnavailable(f"Could not start the sandbox runtime: {exc}") from exc
+        finally:
+            if job_cgroup is not None:
+                try:
+                    self._kill_cgroup(job_cgroup)
+                finally:
+                    self._remove_cgroup(job_cgroup)

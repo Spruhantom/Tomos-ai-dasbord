@@ -105,7 +105,8 @@
 - [x] Add initial Linux bubblewrap sandbox for approved coding checks; fail closed when disabled or unavailable, with no network, workspace-only writes, resource limits and audit log
 - [x] Probe namespace support before reporting the sandbox as available; reject symlinked workspace paths
 - [x] Preflight audit-log writability before starting an untrusted process
-- [ ] Add seccomp, cgroup-enforced quotas, curated runtime images and cross-platform isolation before generated skill execution
+- [x] Add optional delegated cgroup v2 per-execution memory, CPU and PID quotas; support mandatory cgroup mode
+- [ ] Add seccomp, curated runtime images and cross-platform isolation before generated skill execution
 - [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
 - [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
 - [ ] Add private-repository credential onboarding and fine-grained GitHub App permissions
