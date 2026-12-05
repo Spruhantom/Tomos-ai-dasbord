@@ -20,6 +20,7 @@
 - [ ] Streaming speech-to-text
 - [x] Optional browser speech synthesis for AI replies with interrupt/cancel
 - [x] Click-to-talk browser dictation with interruption of spoken replies
+- [x] Explain unsupported browsers, blocked microphone access, missing devices, no-speech and recognition-service errors in the cockpit
 - [x] Animated holographic AI core with standby, online, listening and thinking states
 - [x] Dedicated full-screen AI Assistant and Voice Centre cockpit views
 - [x] Live microphone-level visualiser driven by a Web Audio analyser, session telemetry and conversation controls
