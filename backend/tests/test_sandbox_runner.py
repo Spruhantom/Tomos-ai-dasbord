@@ -289,6 +289,7 @@ def test_source_snapshot_is_independent_and_rejects_symlinks(tmp_path):
 
 def test_source_snapshot_rejects_output_nested_in_source(tmp_path, monkeypatch):
     runner = SandboxRunner(tmp_path)
+    monkeypatch.setattr(runner, "status", lambda: {"ready": True, "reason": None})
     workspace = tmp_path / "repo"
     workspace.mkdir()
     output = workspace / "output"
