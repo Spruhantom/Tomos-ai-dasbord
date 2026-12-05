@@ -681,9 +681,14 @@ class SandboxRunner:
                               "timestamp": time.time()}
                 mac = hmac.new(key, bytes([10]) + self._audit_payload(checkpoint), hashlib.sha256).hexdigest()
                 checkpoint["integrity"] = {"alg": "HMAC-SHA256", "prev": "", "mac": mac}
-                self.audit_path.touch(mode=0o600)
-                self.audit_path.write_text(json.dumps(checkpoint, sort_keys=True) + "\\n", encoding="utf-8")
-                self.audit_path.chmod(0o600)
+                temporary = self.audit_path.with_name(self.audit_path.name + ".new-" + uuid.uuid4().hex)
+                with temporary.open("x", encoding="utf-8") as checkpoint_stream:
+                    checkpoint_stream.write(json.dumps(checkpoint, sort_keys=True) + "\n")
+                    checkpoint_stream.flush()
+                    os.fsync(checkpoint_stream.fileno())
+                temporary.chmod(0o600)
+                os.replace(self.audit_path, archived)
+                os.replace(temporary, self.audit_path)
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
                 return {"rotated": True, "archive": str(archived), "segment_sha256": segment_digest,
                         "anchored": bool(anchor_url)}
