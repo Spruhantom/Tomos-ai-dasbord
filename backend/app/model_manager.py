@@ -109,6 +109,15 @@ async def start_download(model_id: str, filename: str, expected_sha256: str | No
     filename = _safe_filename(filename)
     if expected_sha256 and not re.fullmatch(r"[a-fA-F0-9]{64}", expected_sha256):
         raise ValueError("Invalid SHA-256 value.")
+    # Only permit files that Hugging Face currently lists in this public repository.
+    catalogue = await list_gguf_files(model_id)
+    selected = next((item for item in catalogue["files"] if item["filename"] == filename), None)
+    if selected is None:
+        raise ValueError("That GGUF file is not listed in the selected Hugging Face repository.")
+    upstream_hash = selected.get("sha256")
+    if expected_sha256 and upstream_hash and expected_sha256.lower() != upstream_hash.lower():
+        raise ValueError("The supplied SHA-256 does not match Hugging Face metadata.")
+    expected_sha256 = upstream_hash or expected_sha256
     if any(item["model_id"] == model_id and item["filename"] == filename and item["status"] in {"queued", "downloading"}
            for item in _downloads.values()):
         raise ValueError("This model file is already downloading.")
