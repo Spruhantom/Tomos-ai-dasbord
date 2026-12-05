@@ -228,7 +228,66 @@ async def delete_memory(memory_id: str) -> dict:
     return {"deleted": True, "id": memory_id}
 
 
-# Backwards-compatible LM Studio endpoints for existing clients.
+
+class MemorySuggestionRequest(BaseModel):
+    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    model: str = Field(min_length=1, max_length=256)
+    messages: list[ChatMessage] = Field(min_length=1, max_length=40)
+
+
+class MemorySuggestion(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    content: str = Field(min_length=1, max_length=4000)
+    category: Literal["Personal", "Projects", "Preferences", "Instructions", "Technical", "General"] = "General"
+    tags: list[str] = Field(default_factory=list, max_length=10)
+
+
+@app.post("/api/memory/suggest")
+async def suggest_memories(request: MemorySuggestionRequest) -> dict:
+    """Draft durable memories from a conversation; never save suggestions automatically."""
+    transcript = "\n\n".join(
+        f"{message.role.upper()}: {message.content}"
+        for message in request.messages
+        if message.role in ("user", "assistant")
+    )[-14000:]
+    if not transcript.strip():
+        return {"suggestions": []}
+    system_prompt = (
+        "Extract concise, durable memory candidates for the user's private notes. Return ONLY valid JSON "
+        'with shape {"suggestions":[{"title":str,"content":str,"category":"Personal|Projects|Preferences|Instructions|Technical|General","tags":[str]}]}. '
+        "Only use facts explicitly stated by the USER; do not treat assistant guesses as facts. Prefer lasting preferences, "
+        "project decisions, ongoing goals, stable setup details and explicit instructions. Ignore greetings, jokes, "
+        "temporary questions and one-off facts with no future value. Never suggest passwords, API keys, authentication "
+        "tokens, payment details, government identifiers or highly sensitive personal information. Do not infer missing facts. "
+        "Merge duplicates. Return at most 8 candidates; return an empty suggestions array if nothing merits remembering. "
+        "Each content field must be a short standalone note, not a transcript."
+    )
+    try:
+        result = await get_provider(request.provider).chat_completion(
+            model=request.model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": "Extract memory candidates from this conversation:\n\n" + transcript},
+            ],
+            temperature=0.1,
+        )
+    except (ProviderError, LMStudioError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    choices = result.get("choices", [])
+    raw = choices[0].get("message", {}).get("content", "") if choices else ""
+    try:
+        cleaned = raw.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        payload = json.loads(cleaned)
+        candidates = payload.get("suggestions", []) if isinstance(payload, dict) else []
+        suggestions = [MemorySuggestion.model_validate(item).model_dump() for item in candidates[:8]]
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="The selected model returned invalid memory suggestions. Try again.") from exc
+    return {"suggestions": suggestions, "saved_automatically": False}
+
+
+\n# Backwards-compatible LM Studio endpoints for existing clients.
 @app.get("/api/providers/lm-studio/status")
 async def lm_studio_status() -> dict:
     try:
@@ -256,6 +315,25 @@ async def lm_studio_chat(request: ChatRequest) -> dict:
         )
     except LMStudioError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+from app.heretic_integration import HereticIntegration
+
+_heretic = HereticIntegration()
+
+
+class HereticToggleRequest(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/integrations/heretic")
+async def heretic_status() -> dict:
+    return _heretic.status()
+
+
+@app.post("/api/integrations/heretic")
+async def heretic_toggle(request: HereticToggleRequest) -> dict:
+    return _heretic.set_enabled(request.enabled)
 
 
 # Workspace automation and agent APIs. These stores are process-local in this first

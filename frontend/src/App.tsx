@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import ModelsPanel from './ModelsPanel';
 import BuildPanel from './BuildPanel';
 import MemoryVault from './MemoryVault';
+import HereticPanel from './HereticPanel';
 import { Activity, AudioLines, Bot, BookOpen, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu, Play, Download } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; content: string };
@@ -16,7 +17,7 @@ const fortyBars = Array.from({ length: 40 }, (_, index) => index);
 
 const nav = [
   { label: 'Workspace', items: [{ name: 'Overview', icon: LayoutDashboard }, { name: 'AI Assistant', icon: Bot }, { name: 'Voice centre', icon: Headphones }] },
-  { label: 'Build', items: [{ name: 'Workflows', icon: Workflow }, { name: 'AI agents', icon: Boxes }, { name: 'Documents', icon: FileText }, { name: 'Memory Vault', icon: BookOpen }] },
+  { label: 'Build', items: [{ name: 'Workflows', icon: Workflow }, { name: 'AI agents', icon: Boxes }, { name: 'Documents', icon: FileText }, { name: 'Memory Vault', icon: BookOpen }, { name: 'Heretic tools', icon: Cpu }] },
   { label: 'System', items: [{ name: 'Models & providers', icon: BrainCircuit }, { name: 'Settings', icon: Settings2 }] },
 ];
 
@@ -216,7 +217,8 @@ export default function App() {
       <div className="content">
         <section className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> YOUR INTELLIGENCE HUB</div><h1>{active === 'Overview' ? 'Your command centre.' : active + '.'}</h1><p>One workspace for your ideas, AI models and everyday workflows.</p></div><button className="date-chip"><Activity size={15}/> System overview</button></section>
         {active === "Models & providers" && <ModelsPanel />}
-        {active === "Memory Vault" && <MemoryVault messages={messages} includeContext={includeVaultContext} onIncludeContextChange={setIncludeVaultContext} />}
+        {active === "Heretic tools" && <HereticPanel />}
+        {active === "Memory Vault" && <MemoryVault messages={messages} includeContext={includeVaultContext} onIncludeContextChange={setIncludeVaultContext} selectedModel={selectedModel} />}
         {(active === "Workflows" || active === "AI agents") && <BuildPanel mode={active === "Workflows" ? "workflows" : "agents"} selectedModel={selectedModel} />}
         {(active === "AI Assistant" || active === "Voice centre") && <section className={`ai-cockpit ${active === 'Voice centre' ? 'voice-cockpit' : ''}`}>
           <div className="cockpit-topline"><div><div className="eyebrow"><Sparkles size={14}/> TOMOS INTELLIGENCE INTERFACE</div><h1>{active === 'Voice centre' ? 'Voice command.' : 'At your service.'}</h1><p>{active === 'Voice centre' ? 'Speak naturally. Your assistant is listening when you are.' : 'A live interface for your connected AI intelligence.'}</p></div><div className="cockpit-live"><span className={apiStatus === 'Backend online' ? 'live-dot' : 'idle-dot'}/>{apiStatus.toUpperCase()}</div></div>
@@ -257,7 +259,7 @@ export default function App() {
             </div>
           </div>
         </section>}
-        {active !== "Models & providers" && active !== "Workflows" && active !== "AI agents" && active !== "AI Assistant" && active !== "Voice centre" && active !== "Memory Vault" && <>
+        {active !== "Models & providers" && active !== "Workflows" && active !== "AI agents" && active !== "AI Assistant" && active !== "Voice centre" && active !== "Memory Vault" && active !== "Heretic tools" && <>
         <section className="hero-card"><div className="hero-copy"><div className="live-label"><span/> READY WHEN YOU ARE</div><h2>Think bigger.<br/><em>Make it happen.</em></h2><p>Your voice-first AI workspace is ready. Connect a local model or speak a request.</p><button className="hero-button" onClick={toggleVoice}>{listening ? <MicOff size={17}/> : <Mic size={17}/>} {listening ? 'Stop listening' : 'Talk to your assistant'}</button></div><div className={`orb-wrap ai-core-wrap ${listening ? 'core-listening' : sending ? 'core-thinking' : selectedModel ? 'core-online' : 'core-standby'}`} role="img" aria-label={listening ? 'TomOS AI is listening' : sending ? 'TomOS AI is thinking' : selectedModel ? 'TomOS AI is online' : 'TomOS AI is standing by'}>
             <div className="core-orbit orbit-a"/><div className="core-orbit orbit-b"/><div className="core-orbit orbit-c"/>
             <div className="core-halo"/><div className="core-eye"><div className="core-eye-glass"><div className="core-pupil"/><div className="core-glint"/></div><div className="core-crosshair crosshair-x"/><div className="core-crosshair crosshair-y"/></div>

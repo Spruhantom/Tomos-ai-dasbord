@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Download, Pencil, Plus, Search, ShieldCheck, Trash2, X } from 'lucide-react';
+import { BookOpen, Download, Pencil, Plus, Search, ShieldCheck, Trash2, X, Sparkles, Check } from 'lucide-react';
 
 type Memory = { id: string; title: string; content: string; category: string; tags: string[]; source: string; created_at: string; updated_at: string };
 type Message = { role: 'assistant' | 'user'; content: string };
+type Suggestion = { title: string; content: string; category: string; tags: string[] };
 const api = (path: string) => (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000') + path;
 
-export default function MemoryVault({ messages, includeContext, onIncludeContextChange }: {
-  messages: Message[]; includeContext: boolean; onIncludeContextChange: (value: boolean) => void;
+export default function MemoryVault({ messages, includeContext, onIncludeContextChange, selectedModel }: {
+  messages: Message[]; includeContext: boolean; onIncludeContextChange: (value: boolean) => void; selectedModel: string;
 }) {
   const [memories, setMemories] = useState<Memory[]>([]);
   const [query, setQuery] = useState('');
@@ -20,6 +21,8 @@ export default function MemoryVault({ messages, includeContext, onIncludeContext
   const [busy, setBusy] = useState(false);
   const [showEditor, setShowEditor] = useState(false);
   const [editorCategory, setEditorCategory] = useState('General');
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
   const categories = ['All', 'Personal', 'Projects', 'Preferences', 'Instructions', 'Technical', 'General'];
 
   const refresh = async () => {
@@ -43,6 +46,26 @@ export default function MemoryVault({ messages, includeContext, onIncludeContext
     if (!transcript) { setNotice('There is no conversation to import yet.'); return; }
     setTitle('Conversation notes'); setContent(transcript); setSource('Imported from current conversation');
     setEditorCategory('Projects'); setShowEditor(true); setNotice('Review the transcript and save only what you want to keep.');
+  };
+  const findSuggestions = async () => {
+    if (!selectedModel) { setNotice('Select a connected model before asking AI to find memories.'); return; }
+    if (!messages.some(message => message.role === 'user' && message.content.trim())) { setNotice('There are no user messages to review yet.'); return; }
+    const [provider, model] = selectedModel.includes('::') ? selectedModel.split('::', 2) : ['lm-studio', selectedModel];
+    setSuggesting(true); setNotice('Reviewing this conversation for useful long-term memories…'); setSuggestions([]);
+    try {
+      const response = await fetch(api('/api/memory/suggest'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider, model, messages: messages.slice(-40).map(message => ({ role: message.role, content: message.content })).filter(message => message.content.trim()) }) });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.detail || 'Could not generate memory suggestions.');
+      setSuggestions(payload.suggestions || []);
+      setNotice(payload.suggestions?.length ? 'Review each suggestion. Nothing has been saved yet.' : 'No durable memories were identified in this conversation.');
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Could not generate suggestions.'); }
+    finally { setSuggesting(false); }
+  };
+  const saveSuggestion = async (suggestion: Suggestion) => {
+    const response = await fetch(api('/api/memory'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...suggestion, source: 'AI suggestion from current conversation' }) });
+    if (!response.ok) { setNotice('Could not save this suggestion.'); return; }
+    setSuggestions(current => current.filter(item => item !== suggestion));
+    await refresh(); setNotice('Approved memory saved to this device.');
   };
   const save = async () => {
     if (!title.trim() || !content.trim()) { setNotice('Add a title and some information first.'); return; }
@@ -81,11 +104,13 @@ export default function MemoryVault({ messages, includeContext, onIncludeContext
       <div className="memory-toolbar">
         <div className="memory-search"><Search size={16}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search your vault…"/></div>
         <select value={category} onChange={event => setCategory(event.target.value)}>{categories.map(item => <option key={item}>{item}</option>)}</select>
+        <button className="memory-button" onClick={() => void findSuggestions()} disabled={suggesting || !selectedModel}><Sparkles size={15}/>{suggesting ? "Finding memories…" : "Find memories with AI"}</button>
         <button className="memory-button" onClick={importConversation}><Download size={15}/> Import conversation</button>
         <button className="memory-button primary" onClick={() => { resetEditor(); setShowEditor(true); }}><Plus size={15}/> New memory</button>
         <button className="memory-button" onClick={exportVault} disabled={!memories.length}>Export Markdown</button>
       </div>
       {notice && <p className="memory-notice" role="status">{notice}</p>}
+      {suggestions.length > 0 && <div className="memory-suggestions"><h3>Suggested memories · approval required</h3>{suggestions.map((suggestion,index)=><article className="memory-suggestion" key={index}><div><span>{suggestion.category}</span><b>{suggestion.title}</b><p>{suggestion.content}</p><small>{suggestion.tags.join(" · ")}</small></div><div><button className="memory-button primary" onClick={() => void saveSuggestion(suggestion)}><Check size={13}/> Save</button><button className="memory-button" onClick={() => setSuggestions(current => current.filter((_,i)=>i!==index))}>Dismiss</button></div></article>)}</div>
     </div>
     {showEditor && <div className="memory-editor panel">
       <div className="memory-editor-head"><h3>{editId ? 'Edit memory' : 'New memory'}</h3><button onClick={resetEditor} aria-label="Close editor"><X size={16}/></button></div>
