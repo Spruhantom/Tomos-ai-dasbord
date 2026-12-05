@@ -89,8 +89,11 @@ async def recommend_models(profile: HardwareProfile) -> dict:
 
 
 
-class ModelFileRequest(BaseModel):
+class ModelRepoRequest(BaseModel):
     model_id: str = Field(min_length=3, max_length=200)
+
+
+class ModelFileRequest(ModelRepoRequest):
     filename: str = Field(min_length=1, max_length=240)
 
 
@@ -99,7 +102,7 @@ class ModelDownloadRequest(ModelFileRequest):
 
 
 @app.post("/api/models/files")
-async def model_files(request: ModelFileRequest) -> dict:
+async def model_files(request: ModelRepoRequest) -> dict:
     try:
         return await model_manager.list_gguf_files(request.model_id)
     except ValueError as exc:
