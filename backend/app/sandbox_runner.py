@@ -228,9 +228,15 @@ class SandboxRunner:
         # Prove the audit destination is writable before launching untrusted code.
         # A post-execution audit failure is too late to preserve the fail-closed policy.
         job_cgroup = self._create_job_cgroup()
-        self._audit({"timestamp": time.time(), "argv": list(argv),
-                     "workspace": str(workspace.absolute()), "status": "started",
-                     "network": "disabled", "cgroup": str(job_cgroup) if job_cgroup else None})
+        try:
+            self._audit({"timestamp": time.time(), "argv": list(argv),
+                         "workspace": str(workspace.absolute()), "status": "started",
+                         "network": "disabled", "cgroup": str(job_cgroup) if job_cgroup else None})
+        except SandboxUnavailable:
+            if job_cgroup is not None:
+                self._kill_cgroup(job_cgroup)
+                self._remove_cgroup(job_cgroup)
+            raise
         def child_setup() -> None:
             self._limits()
             if job_cgroup is not None:
