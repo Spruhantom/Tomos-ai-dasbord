@@ -18,7 +18,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "cryptography>=44,<47"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+          pip install "cryptography>=44,<47"
+          go install github.com/anchore/syft/cmd/syft@v1.20.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Validate reviewed image lock and package profiles
         env:
           TOMOS_RUNTIME_SIGNING_PRIVATE_KEY: ${{ secrets.TOMOS_RUNTIME_SIGNING_PRIVATE_KEY }}
@@ -36,33 +44,43 @@ jobs:
           for item in runtimes:
               if not re.search(r"@sha256:[0-9a-f]{64}$", item.get("base_image", "")):
                   raise SystemExit(f"{item.get('name')}: base image must be pinned by digest")
-              if not Path(item["rootfs"]).is_dir():
-                  raise SystemExit(f"Missing reviewed rootfs: {item['rootfs']}")
+              if not isinstance(item.get("executables"), dict) or not item["executables"]:
+                  raise SystemExit(f"{item.get('name')}: executable map is required")
           PY
-      - name: Package, sign and generate SBOM
+      - name: Export digest-pinned images, package, sign and generate SBOM
         env:
           TOMOS_RUNTIME_SIGNING_PRIVATE_KEY: ${{ secrets.TOMOS_RUNTIME_SIGNING_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          mkdir -p dist/runtime-images
+          mkdir -p dist/runtime-images staging
           python - <<'PY'
           import json, subprocess
           from pathlib import Path
           lock = json.loads(Path("runtime-images/lock.json").read_text())
           for item in lock["runtimes"]:
               name = item["name"]
+              image = item["base_image"]
+              subprocess.run(["podman", "pull", image], check=True)
+              container = subprocess.check_output(["podman", "create", image], text=True).strip()
+              archive = Path("staging") / (name + ".oci-export.tar")
+              try:
+                  subprocess.run(["podman", "export", "--output", str(archive), container], check=True)
+              finally:
+                  subprocess.run(["podman", "rm", container], check=False, capture_output=True)
+              rootfs = Path("staging") / name / "rootfs"
+              subprocess.run(["python", "scripts/extract-runtime-rootfs.py",
+                              "--archive", str(archive), "--destination", str(rootfs)], check=True)
               subprocess.run([
                   "python", "scripts/package-runtime-rootfs.py", "--name", name,
-                  "--version", str(item["version"]), "--rootfs", item["rootfs"],
-                  "--base-image", item["base_image"], "--output", "dist/runtime-images",
+                  "--version", str(item["version"]), "--rootfs", str(rootfs),
+                  "--base-image", image, "--output", "dist/runtime-images",
                   "--executables", json.dumps(item["executables"], separators=(",", ":"))
               ], check=True)
+              subprocess.run([
+                  "syft", "dir:" + str(rootfs),
+                  "-o", "cyclonedx-json=dist/runtime-images/" + name + ".sbom.cdx.json"
+              ], check=True)
           PY
-          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
-          while IFS= read -r rootfs; do
-            name="$(basename "$(dirname "$rootfs")")"
-            syft "dir:$rootfs" -o "cyclonedx-json=dist/runtime-images/$name.sbom.cdx.json"
-          done < <(find dist/runtime-images -mindepth 2 -maxdepth 2 -type d -name rootfs | sort)
       - name: Attest runtime archives
         uses: actions/attest-build-provenance@v2
         with:
