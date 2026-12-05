@@ -128,3 +128,46 @@ def test_audit_log_is_checked_before_untrusted_process_starts(tmp_path, monkeypa
     monkeypatch.setattr("app.sandbox_runner.subprocess.run", process_must_not_start)
     with pytest.raises(SandboxUnavailable, match="audit log"):
         runner.run(["pytest", "-q"], workspace, timeout=10)
+
+
+def test_cgroup_v2_sets_per_execution_limits(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_CGROUP_ROOT", str(tmp_path))
+    monkeypatch.setenv("TOMOS_CGROUP_REQUIRED", "1")
+    runner = SandboxRunner(tmp_path / "data")
+    (tmp_path / "cgroup.controllers").write_text("cpu memory pids", encoding="ascii")
+    job = tmp_path / "job"
+    job.mkdir()
+    for name in ("cgroup.procs", "cgroup.kill", "memory.max", "pids.max", "cpu.max",
+                 "memory.swap.max", "memory.oom.group"):
+        (job / name).write_text("", encoding="ascii")
+
+    runner._cgroup_root = tmp_path
+    created = runner._create_job_cgroup()
+    assert created is not None
+    assert (created / "memory.max").read_text() == str(2 * 1024**3)
+    assert (created / "pids.max").read_text() == "64"
+    assert (created / "cpu.max").read_text() == "200000 100000"
+    assert (created / "memory.swap.max").read_text() == "0"
+    assert (created / "memory.oom.group").read_text() == "1"
+
+
+def test_required_cgroup_blocks_readiness_when_not_configured(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_CGROUP_REQUIRED", "1")
+    monkeypatch.delenv("TOMOS_CGROUP_ROOT", raising=False)
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    monkeypatch.setattr(runner, "_probe_runtime", lambda: True)
+    status = runner.status()
+    assert status["ready"] is False
+    assert status["cgroup"]["required"] is True
+    assert "not configured" in status["reason"]
+
+
+def test_cgroup_rejects_missing_controllers(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_CGROUP_ROOT", str(tmp_path))
+    runner = SandboxRunner(tmp_path / "data")
+    (tmp_path / "cgroup.controllers").write_text("cpu memory", encoding="ascii")
+    runner._cgroup_root = tmp_path
+    info = runner._cgroup_info()
+    assert info["available"] is False
+    assert "pids" in info["reason"]
