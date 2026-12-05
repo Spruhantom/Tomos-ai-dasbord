@@ -58,6 +58,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     setGitStatus(status.status||'');
     const history=await request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10');
     setJobHistory(history.jobs||[]);
+    const activeJob=(history.jobs||[]).find((item:CodingJob)=>['queued','running','cancelling'].includes(item.status));
+    if(activeJob)setJob(activeJob);
   };
   useEffect(()=>{void refresh().catch(e=>setNotice(e.message));},[]);
   useEffect(()=>{void refreshFiles().catch(e=>setNotice(e.message));},[workspaceId]);
