@@ -129,4 +129,4 @@ def test_curated_runtime_can_use_a_full_read_only_rootfs(tmp_path, monkeypatch):
     command = runner._command(["python", "-V"], workspace, runtime="python")
     assert ["--ro-bind", str(rootfs), "/"] == command[command.index("--ro-bind"):command.index("--ro-bind") + 3]
     assert "/usr/bin/python3" in command
-    assert "/usr", "/usr" not in command
+    assert "/usr" not in command
