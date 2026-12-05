@@ -617,6 +617,16 @@ class SandboxRunner:
             raise SandboxUnavailable("Could not write or verify the sandbox audit log.") from exc
 
     @staticmethod
+    def _validate_no_symlink_components(path: Path) -> Path:
+        candidate = path.absolute()
+        current = Path(candidate.anchor)
+        for part in candidate.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                raise SandboxUnavailable("Sandbox paths containing symbolic links are not supported.")
+        return candidate
+
+    @staticmethod
     def _prepare_source_snapshot(source: Path, snapshot: Path, max_bytes: int = 1024 * 1024 * 1024) -> None:
         total = 0
         for current, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
@@ -727,8 +737,8 @@ class SandboxRunner:
         if read_only_source:
             if output_dir is None:
                 raise SandboxUnavailable("Read-only source mode requires a separate output directory.")
-            original = workspace.absolute()
-            output = output_dir.absolute()
+            original = self._validate_no_symlink_components(workspace)
+            output = self._validate_no_symlink_components(output_dir)
             if output == original or original in output.parents or output in original.parents:
                 raise SandboxUnavailable("Sandbox output directory must be separate from the source workspace.")
             if output.is_symlink():
