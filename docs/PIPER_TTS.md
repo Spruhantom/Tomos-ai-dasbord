@@ -15,18 +15,19 @@ The backend looks for the \`piper\` executable on \`PATH\`. If it is installed e
 
 ## Install a voice
 
-Create the default voice directory:
+Open **Voice centre → Speech output engine → Piper**. The **Available Piper voices** catalogue currently includes the British English Alan medium voice. Select **Download voice** to start the download. TomOS shows progress while it retrieves the model and matching JSON configuration, verifies their published checksums, validates the configuration, and installs the pair into the local voice directory. The catalogue refreshes automatically and the voice becomes selectable when installation completes.
+
+The catalogue is intentionally allow-listed and pinned to a reviewed upstream revision; the UI does not accept arbitrary model URLs. The ONNX model is verified with its published SHA-256 digest and its configuration file with the upstream-published MD5 digest. HTTPS redirects are restricted to Hugging Face delivery hosts. The installer stages both files and only exposes the voice after the pair has passed verification.
+
+You can remove a catalogue voice with **Remove voice**. Manually installed voice files remain untouched.
+
+For manual installation, create the default directory:
 
 \`\`\`bash
 mkdir -p ~/.local/share/tomos-ai-command-centre/voices/piper
 \`\`\`
 
-Download a Piper voice model and its matching JSON configuration file from the [Piper voices repository](https://huggingface.co/rhasspy/piper-voices). Keep the pair together in the voice directory. For example:
-
-- \`en_GB-alan-medium.onnx\`
-- \`en_GB-alan-medium.onnx.json\`
-
-The files must have matching names. TomOS only lists model/config pairs with valid JSON audio metadata. Restarting the backend is not required; the Voice Centre refreshes the catalogue periodically.
+Download the matching \`.onnx\` and \`.onnx.json\` files from the [Piper voices repository](https://huggingface.co/rhasspy/piper-voices) into that directory. TomOS discovers valid model/config pairs recursively.
 
 You can choose a different location with \`TOMOS_PIPER_VOICE_DIR\`. The directory is scanned recursively.
 
@@ -52,5 +53,5 @@ Speech input and Moonshine recognition are separate and continue to work as befo
 - The API accepts only IDs from the installed voice catalogue; callers cannot submit arbitrary model file paths.
 - Voice files are trusted local executable model inputs. Install them only from sources you trust.
 - Piper must be installed on the same machine/container as the TomOS backend. Installing it on a separate browser device does not make it available to the backend.
-- Voice download management, checksum verification, playback cancellation during generation and hardware-accelerated inference are not part of this first integration milestone.
+- The managed catalogue currently offers a small curated set; broader multilingual catalogue coverage can be added after reviewing each model's pinned upstream checksums and licence.
 - Review Piper's licence and the licence of each voice model before redistributing TomOS bundles containing them.

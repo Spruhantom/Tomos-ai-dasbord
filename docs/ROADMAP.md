@@ -29,7 +29,9 @@
 - [x] Add optional Piper British English voice-model download links
 - [x] Add managed Piper CLI discovery, installed voice catalogue and local WAV synthesis API
 - [x] Add Voice Centre Piper output selection, installed voice switching and playback
-- [ ] Add guided Piper voice download/installation with checksums and progress
+- [x] Add pinned Piper voice catalogue with allow-listed HTTPS downloads
+- [x] Verify model SHA-256 and upstream config checksum before atomic installation
+- [x] Show download progress, installed state and remove action in Voice Centre
 - [x] Click-to-talk browser dictation with interruption of spoken replies
 - [x] Explain unsupported browsers, blocked microphone access, missing devices, no-speech and recognition-service errors in the cockpit
 - [x] Animated holographic AI core with standby, online, listening and thinking states
