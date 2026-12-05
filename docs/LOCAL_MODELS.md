@@ -58,3 +58,24 @@ Override the root with `TOMOS_MODELS_DIR`. The Local model downloads section dis
 - The download manager is process-local for active task tracking. Completed files remain on disk across restarts and are rediscovered by the library view.
 - Downloaded model files are data only. TomOS does not execute them, load them into a runtime, or automatically select them for chat. Runtime installation and model loading are follow-up work.
 - Ensure the machine has enough disk space before downloading. The application does not yet implement disk-space preflight, pause/resume, or automatic cleanup of partial downloads after an abrupt process termination.
+
+
+## Managed llama.cpp runtime
+
+TomOS can launch a locally installed `llama-server` process for an installed GGUF model. Install llama.cpp separately using its official project instructions and make the `llama-server` executable available on `PATH`. Alternatively, set `TOMOS_LLAMA_SERVER` to the absolute path of that executable before starting the backend.
+
+In Models & Providers, use **Load & start** beside an installed GGUF. TomOS starts one server at `127.0.0.1:8081` (override with `TOMOS_LLAMA_SERVER_PORT`) and exposes it as the **llama.cpp (TomOS managed)** provider. Select its model in the normal model selector and chat as usual, including streaming. Use **Stop local runtime** before switching models or deleting the active model.
+
+Configuration:
+- `TOMOS_LLAMA_SERVER`: optional absolute path to the llama-server executable; otherwise TomOS searches `PATH`.
+- `TOMOS_LLAMA_SERVER_PORT`: optional loopback server port, default `8081`.
+- `TOMOS_LLAMA_CONTEXT_SIZE`: context window passed to llama-server, default `4096`.
+- `TOMOS_LLAMA_SERVER_URL`: optional OpenAI-compatible URL override for the chat adapter; normally leave the default loopback URL.
+
+Security and operational notes:
+- The server binds only to `127.0.0.1`; it is not exposed to the LAN.
+- TomOS invokes the executable directly without a shell and does not accept arbitrary command-line arguments from the browser.
+- Only a GGUF file already present inside the configured TomOS model library can be loaded.
+- TomOS currently manages one local llama-server process at a time. GPU offload is requested with 99 layers; llama.cpp uses the installed build and available hardware.
+- The runtime is not bundled or installed automatically. Install a trusted llama.cpp build for the host OS and architecture.
+- Startup waits up to 90 seconds for the server health endpoint.

@@ -8,10 +8,11 @@ import asyncio
 import json
 import time
 from app.model_recommender import recommend_huggingface_models
-from app import model_manager
+from app import model_manager, llama_runtime
 
 from app.providers.base import ProviderError
 from app.providers.lm_studio import LMStudioError, LMStudioProvider
+from app.providers.llama_cpp import LlamaCppProvider
 from app.providers.ollama import OllamaProvider
 from app.providers.openai_compatible import OpenAIProvider
 
@@ -30,7 +31,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     messages: list[ChatMessage] = Field(min_length=1, max_length=100)
     temperature: float = Field(default=0.7, ge=0, le=2)
@@ -38,11 +39,16 @@ class ChatRequest(BaseModel):
 
 
 def get_provider(name: str):
-    providers = {"lm-studio": LMStudioProvider, "ollama": OllamaProvider, "openai": OpenAIProvider}
+    providers = {"lm-studio": LMStudioProvider, "ollama": OllamaProvider, "openai": OpenAIProvider, "llama.cpp": LlamaCppProvider}
     provider = providers.get(name)
     if provider is None:
         raise HTTPException(status_code=404, detail="Unknown AI provider.")
     return provider()
+
+
+@app.on_event("shutdown")
+async def stop_managed_runtime_on_shutdown() -> None:
+    await llama_runtime.stop_runtime()
 
 
 @app.get("/health")
@@ -53,7 +59,7 @@ async def health() -> dict[str, str]:
 @app.get("/api/providers")
 async def providers_status() -> dict:
     """Return connection state and available models for each configured provider."""
-    names = {"lm-studio": "LM Studio", "ollama": "Ollama", "openai": "OpenAI"}
+    names = {"lm-studio": "LM Studio", "ollama": "Ollama", "openai": "OpenAI", "llama.cpp": "llama.cpp (TomOS managed)"}
     results = []
     for provider_id in names:
         try:
@@ -135,12 +141,38 @@ async def cancel_model_download(download_id: str) -> dict:
 @app.delete("/api/models/files")
 async def delete_model(request: ModelFileRequest) -> dict:
     try:
+        if llama_runtime.uses_model(request.model_id, request.filename):
+            raise HTTPException(status_code=409, detail="Stop the active llama.cpp runtime before deleting its model.")
         deleted = model_manager.delete_model_file(request.model_id, request.filename)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not deleted:
         raise HTTPException(status_code=404, detail="Installed model file not found.")
     return {"deleted": True, "model_id": request.model_id, "filename": request.filename}
+
+
+class RuntimeStartRequest(ModelRepoRequest):
+    filename: str = Field(min_length=1, max_length=240)
+
+
+@app.get("/api/models/runtime")
+async def local_runtime_status() -> dict:
+    return await llama_runtime.runtime_status()
+
+
+@app.post("/api/models/runtime/start")
+async def start_local_runtime(request: RuntimeStartRequest) -> dict:
+    try:
+        return await llama_runtime.start_runtime(request.model_id, request.filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/models/runtime/stop")
+async def stop_local_runtime() -> dict:
+    return await llama_runtime.stop_runtime()
 
 
 @app.post("/api/chat/stream")
@@ -230,7 +262,7 @@ async def delete_memory(memory_id: str) -> dict:
 
 
 class MemorySuggestionRequest(BaseModel):
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     messages: list[ChatMessage] = Field(min_length=1, max_length=40)
 
@@ -352,7 +384,7 @@ class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     role: str = Field(min_length=1, max_length=160)
     instructions: str = Field(min_length=1, max_length=12000)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     skill_ids: list[str] = Field(default_factory=list, max_length=20)
 
@@ -608,7 +640,7 @@ async def prepare_agent_task(agent_id: str, request: AgentPrepareRequest) -> dic
 # Generated skills are instruction-only, stored as pending, and require explicit approval.
 class SkillDraftRequest(BaseModel):
     task: str = Field(min_length=10, max_length=12000)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
 
 
@@ -835,7 +867,7 @@ class CodingConnectRequest(BaseModel):
 
 class CodingPlanRequest(BaseModel):
     task: str = Field(min_length=10, max_length=12000)
-    provider: Literal["lm-studio", "ollama", "openai"] = "lm-studio"
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
     model: str = Field(min_length=1, max_length=256)
     paths: list[str] = Field(default_factory=list, max_length=8)
 
