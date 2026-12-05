@@ -166,16 +166,18 @@ class CodingWorkspace:
         return {"committed": True, "commit": self._run(["git", "rev-parse", "HEAD"], root).stdout.strip()}
 
     def run_check(self, wid, check, approved):
-        commands = {"pytest": ["pytest", "-q"], "python -m pytest": ["python", "-m", "pytest", "-q"],
-                    "npm run build": ["npm", "run", "build"], "npm test": ["npm", "test", "--", "--run"],
-                    "cargo test": ["cargo", "test"], "go test ./...": ["go", "test", "./..."]}
+        commands = {"pytest": (["pytest", "-q"], "python"), "python -m pytest": (["python", "-m", "pytest", "-q"], "python"),
+                    "npm run build": (["npm", "run", "build"], "node"), "npm test": (["npm", "test", "--", "--run"], "node"),
+                    "cargo test": (["cargo", "test"], "rust"), "go test ./...": (["go", "test", "./..."], "go")}
         if not approved:
             raise CodingError("Explicit approval is required before running project commands.")
         if check not in commands:
             raise CodingError("Choose a supported build or test command.")
         _, root = self._get(wid)
+        command, runtime_name = commands[check]
+        runtime = runtime_name if self.sandbox._runtime_root is not None else None
         try:
-            result = self.sandbox.run(commands[check], root, 300)
+            result = self.sandbox.run(command, root, 300, runtime=runtime)
         except SandboxUnavailable as exc:
             raise CodingError(str(exc)) from exc
         return {"check": check, "passed": True, "sandboxed": True, "stdout": result.stdout[-10000:], "stderr": result.stderr[-3000:]}

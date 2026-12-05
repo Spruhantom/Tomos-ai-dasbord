@@ -125,7 +125,7 @@ def test_audit_log_is_checked_before_untrusted_process_starts(tmp_path, monkeypa
         raise AssertionError("sandbox process started before audit preflight")
 
     monkeypatch.setattr(runner, "_audit", audit_failure)
-    monkeypatch.setattr("app.sandbox_runner.subprocess.run", process_must_not_start)
+    monkeypatch.setattr("app.sandbox_runner.subprocess.Popen", process_must_not_start)
     with pytest.raises(SandboxUnavailable, match="audit log"):
         runner.run(["pytest", "-q"], workspace, timeout=10)
 
@@ -198,3 +198,17 @@ def test_cgroup_cleanup_failure_is_reported(tmp_path):
     (job / "still-running").write_text("process", encoding="ascii")
     with pytest.raises(SandboxUnavailable, match="remove the per-run cgroup"):
         SandboxRunner._remove_cgroup(job)
+
+
+def test_required_seccomp_blocks_readiness_when_library_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_SANDBOX_ENABLED", "1")
+    monkeypatch.setenv("TOMOS_SECCOMP_ENABLED", "1")
+    monkeypatch.setenv("TOMOS_SECCOMP_REQUIRED", "1")
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    monkeypatch.setattr(runner, "_probe_runtime", lambda: True)
+    monkeypatch.setattr("app.sandbox_runner.ctypes.CDLL", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("missing")))
+    status = runner.status()
+    assert status["ready"] is False
+    assert status["seccomp"]["required"] is True
+    assert "Seccomp is required" in status["reason"]

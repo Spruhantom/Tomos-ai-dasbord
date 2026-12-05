@@ -11,8 +11,9 @@ A local-first, voice-first AI workspace for Linux desktop and the web. TomOS bri
 - **Voice Centre:** browser dictation, spoken replies, a configurable British JARVIS-style voice profile, offline Moonshine Tiny Streaming speech recognition in the browser, and optional local Piper text-to-speech. Piper voice downloads use a pinned catalogue and checksum verification.
 - **Workflows and agents:** visual sequential workflows, deterministic conditional branches, live execution traces, persistent agent profiles, specialist-agent handoffs and approved instruction-only skills.
 - **Memory Vault:** local SQLite notes with search, categories, tags, editing and export. AI-generated suggestions require approval; memory retrieval is optional and off by default.
-- **Coding Workspace:** connect GitHub repositories, inspect source, generate plans and proposed edits, approve changes, roll back, run allowlisted checks, review diffs, create branches and commits, and open pull requests.
-- **REA integration:** optional, explicitly approved Reverse Engineer Anything CLI analysis for supported JavaScript applications and binary/artifact targets.
+- **Coding Workspace:** connect GitHub repositories, inspect source, generate plans and proposed edits, approve changes, roll back, run allowlisted checks as cancellable background jobs, view persistent task history, review diffs, create branches and commits, and open pull requests.
+- **Sandbox hardening:** Linux bubblewrap isolation, optional cgroup v2 resource quotas, libseccomp syscall deny-list, and admin-provisioned curated executable profiles. Real-host integration tests run in CI when the runner permits user namespaces.
+- **REA integration:** REA execution is currently disabled until its CLI/MCP workflow can be integrated and tested inside the same sandbox.
 
 ## Architecture
 
@@ -86,7 +87,7 @@ The Models & Providers page can start one local `llama-server` process for an in
 ## Configuration and security
 
 - Keep provider API keys and GitHub tokens in the backend environment. Never put secrets in frontend settings, browser storage or committed files.
-- Coding Workspace project checks are allowlisted, require explicit approval and run only through an opt-in Linux bubblewrap sandbox. Execution fails closed if isolation or audit logging is unavailable; see [Sandbox Security](docs/SECURITY_SANDBOX.md).
+- Coding Workspace project checks are allowlisted, require explicit approval and run only through an opt-in Linux bubblewrap sandbox. Optional seccomp and delegated cgroup v2 controls add defence in depth; execution fails closed when configured mandatory controls or audit logging are unavailable. Curated executable profiles are not yet hermetic runtime images; see [Sandbox Security](docs/SECURITY_SANDBOX.md).
 - AI-generated code is proposed for review and is not applied until approved. Backups are created before edits. Branch creation, commits, pushes and pull-request creation each require their own approval.
 - REA execution is temporarily disabled until it can be integrated and tested inside the sandbox.
 - The Memory Vault is local but is **not encrypted at rest** in this release. Memory context is not sent to a model unless retrieval is enabled for that chat.

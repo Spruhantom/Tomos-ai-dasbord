@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+import ctypes
+import errno
+import tempfile
 import platform
 import shutil
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -38,6 +42,8 @@ class SandboxRunner:
         self._probe_reason: str | None = None
         configured_root = os.getenv("TOMOS_CGROUP_ROOT", "").strip()
         self._cgroup_root = Path(configured_root).absolute() if configured_root else None
+        runtime_root = os.getenv("TOMOS_RUNTIME_ROOT", "").strip()
+        self._runtime_root = Path(runtime_root).absolute() if runtime_root else None
 
     def _probe_runtime(self) -> bool:
         """Verify that bwrap can actually create the required namespaces."""
@@ -137,14 +143,30 @@ class SandboxRunner:
         except OSError as exc:
             raise SandboxUnavailable(f"Could not remove the per-run cgroup: {exc}") from exc
 
+    @staticmethod
+    def _seccomp_library_available() -> bool:
+        for name in ("libseccomp.so.2", "libseccomp.so"):
+            try:
+                ctypes.CDLL(name, use_errno=True)
+                return True
+            except OSError:
+                continue
+        return False
+
     def status(self) -> dict:
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         linux = platform.system() == "Linux"
         available = bool(linux and self._probe_runtime())
         cgroup = self._cgroup_info()
         cgroup_ok = cgroup["available"] or (not cgroup["required"] and not cgroup["configured"])
-        ready = enabled and available and cgroup_ok
+        seccomp_enabled = os.getenv("TOMOS_SECCOMP_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
+        seccomp_required = os.getenv("TOMOS_SECCOMP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
+        seccomp_library = self._seccomp_library_available()
+        seccomp_ok = not seccomp_required or (seccomp_enabled and seccomp_library)
+        ready = enabled and available and cgroup_ok and seccomp_ok
         reason = None if ready else (
+            "Seccomp is required but disabled or libseccomp is unavailable."
+            if linux and not seccomp_ok else
             "Enable with TOMOS_SANDBOX_ENABLED=1 after bubblewrap namespace support passes its runtime probe."
             if linux and not enabled and available and cgroup_ok else
             "Cgroup v2 is required but unavailable: " + cgroup["reason"]
@@ -152,11 +174,15 @@ class SandboxRunner:
             (self._probe_reason or "Bubblewrap namespace support is unavailable.")
             if linux else "The initial sandbox runner supports Linux only; execution is disabled."
         )
+        runtime_catalog = self.runtime_catalog()
         return {
             "enabled": enabled,
             "available": available,
             "ready": ready,
             "cgroup": cgroup,
+            "seccomp": {"enabled": seccomp_enabled, "required": seccomp_required,
+                        "library_detected": bool(seccomp_library)},
+            "runtimes": runtime_catalog,
             "platform": platform.system().lower(),
             "runtime": "bubblewrap" if available else None,
             "network": "disabled",
@@ -171,7 +197,161 @@ class SandboxRunner:
             "runtime_probe": "passed" if available else "failed",
         }
 
-    def _command(self, argv: Sequence[str], workspace: Path) -> list[str]:
+    def _seccomp_filter(self):
+        """Build a conservative libseccomp deny-list for the project process."""
+        enabled = os.getenv("TOMOS_SECCOMP_ENABLED", "1").strip().lower() in {"1", "true", "yes"}
+        required = os.getenv("TOMOS_SECCOMP_REQUIRED", "0").strip().lower() in {"1", "true", "yes"}
+        if not enabled:
+            if required:
+                raise SandboxUnavailable("Seccomp is required but disabled.")
+            return None
+        library = None
+        for name in ("libseccomp.so.2", "libseccomp.so"):
+            try:
+                library = ctypes.CDLL(name, use_errno=True)
+                break
+            except OSError:
+                continue
+        if library is None:
+            if required:
+                raise SandboxUnavailable("Seccomp is required but libseccomp is unavailable.")
+            return None
+        library.seccomp_init.argtypes = [ctypes.c_uint32]
+        library.seccomp_init.restype = ctypes.c_void_p
+        library.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+        library.seccomp_syscall_resolve_name.restype = ctypes.c_int
+        library.seccomp_rule_add.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint]
+        library.seccomp_rule_add.restype = ctypes.c_int
+        class SeccompArgCmp(ctypes.Structure):
+            _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int),
+                        ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64)]
+        library.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int,
+                                                    ctypes.c_uint, ctypes.POINTER(SeccompArgCmp)]
+        library.seccomp_rule_add_array.restype = ctypes.c_int
+        library.seccomp_export_bpf.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        library.seccomp_export_bpf.restype = ctypes.c_int
+        library.seccomp_release.argtypes = [ctypes.c_void_p]
+        library.seccomp_release.restype = None
+        context = library.seccomp_init(0x7FFF0000)
+        if not context:
+            raise SandboxUnavailable("Could not initialise seccomp.")
+        output = tempfile.TemporaryFile()
+        try:
+            blocked = (
+                "mount", "umount2", "pivot_root", "ptrace", "process_vm_readv",
+                "process_vm_writev", "bpf", "keyctl", "add_key", "request_key",
+                "perf_event_open", "kexec_load", "kexec_file_load", "init_module",
+                "finit_module", "delete_module", "reboot", "swapon", "swapoff",
+                "setns", "unshare", "open_by_handle_at", "name_to_handle_at",
+                "userfaultfd", "io_uring_setup", "io_uring_enter", "io_uring_register",
+                "iopl", "ioperm", "acct", "quotactl",
+            )
+            for syscall in blocked:
+                number = library.seccomp_syscall_resolve_name(syscall.encode("ascii"))
+                if number >= 0 and library.seccomp_rule_add(context, 0x00050000 | errno.EPERM, number, 0) != 0:
+                    raise OSError("Could not add seccomp rule: " + syscall)
+            clone3_number = library.seccomp_syscall_resolve_name(b"clone3")
+            if clone3_number >= 0 and library.seccomp_rule_add(
+                context, 0x00050000 | errno.ENOSYS, clone3_number, 0
+            ) != 0:
+                raise OSError("Could not disable clone3 for libc compatibility")
+            clone_number = library.seccomp_syscall_resolve_name(b"clone")
+            if clone_number >= 0:
+                clone_newuser = SeccompArgCmp(0, 7, 0x10000000, 0)
+                if library.seccomp_rule_add_array(
+                    context, 0x00050000 | errno.EPERM, clone_number, 1,
+                    ctypes.byref(clone_newuser)
+                ) != 0:
+                    raise OSError("Could not block creation of nested user namespaces")
+            if library.seccomp_export_bpf(context, output.fileno()) != 0:
+                raise OSError("Could not export seccomp BPF.")
+            output.seek(0)
+            output._tomos_library = library
+            output._tomos_context = context
+            return output
+        except OSError as exc:
+            output.close()
+            library.seccomp_release(context)
+            if required:
+                raise SandboxUnavailable("Could not prepare seccomp: " + str(exc)) from exc
+            return None
+
+    def _runtime_profile(self, name: str | None):
+        if not name:
+            return None
+        if not name.replace("-", "").replace("_", "").isalnum() or self._runtime_root is None:
+            raise SandboxUnavailable("Curated runtime is invalid or TOMOS_RUNTIME_ROOT is not configured.")
+        root = self._runtime_root / name
+        current = Path(root.anchor)
+        for part in root.parts[1:]:
+            current = current / part
+            if current.is_symlink():
+                raise SandboxUnavailable("Curated runtime paths cannot contain symbolic links.")
+        if (root / "runtime.json").is_symlink():
+            raise SandboxUnavailable("Curated runtime manifest cannot be a symbolic link.")
+        try:
+            if not root.is_dir():
+                raise ValueError("Runtime directory does not exist.")
+            manifest = json.loads((root / "runtime.json").read_text(encoding="utf-8"))
+            if not isinstance(manifest, dict) or manifest.get("name") != name:
+                raise ValueError("Runtime manifest does not match its directory.")
+            rootfs_value = manifest.get("rootfs")
+            image_root = None
+            if rootfs_value is not None:
+                rootfs_rel = Path(rootfs_value)
+                if not isinstance(rootfs_value, str) or rootfs_rel.is_absolute() or ".." in rootfs_rel.parts:
+                    raise ValueError("Runtime rootfs path is invalid.")
+                image_root = root / rootfs_rel
+                if image_root.is_symlink() or not image_root.is_dir():
+                    raise ValueError("Runtime rootfs directory is unavailable or symlinked.")
+                for mountpoint in ("proc", "dev", "tmp"):
+                    if not (image_root / mountpoint).is_dir():
+                        raise ValueError("Runtime rootfs is missing /" + mountpoint)
+            executables = manifest.get("executables")
+            if not isinstance(executables, dict) or not executables:
+                raise ValueError("Runtime manifest has no executable mappings.")
+            for command, relative in executables.items():
+                path = Path(relative)
+                if not isinstance(command, str) or not isinstance(relative, str) or path.is_absolute() or ".." in path.parts:
+                    raise ValueError("Invalid executable mapping.")
+                base = image_root or root
+                target = base / path
+                if image_root:
+                    resolved = target.resolve(strict=True)
+                    if resolved != image_root and image_root not in resolved.parents:
+                        raise ValueError("Runtime executable resolves outside its rootfs.")
+                else:
+                    current = root
+                    for part in path.parts:
+                        current = current / part
+                        if current.is_symlink():
+                            raise ValueError("Runtime executable symlink is not allowed.")
+                if not target.is_file() or not os.access(target, os.X_OK):
+                    raise ValueError("Runtime executable is missing or not executable: " + relative)
+            return root, manifest
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            raise SandboxUnavailable("Curated runtime '" + name + "' is invalid: " + str(exc)) from exc
+
+    def runtime_catalog(self):
+        if self._runtime_root is None:
+            return {"configured": False, "runtimes": [], "reason": "TOMOS_RUNTIME_ROOT is not configured."}
+        try:
+            if self._runtime_root.is_symlink() or not self._runtime_root.is_dir():
+                raise OSError("Runtime root is not a trusted directory.")
+            runtimes = []
+            for item in sorted(self._runtime_root.iterdir()):
+                if item.is_dir() and not item.is_symlink():
+                    try:
+                        _, manifest = self._runtime_profile(item.name)
+                        runtimes.append({"name": item.name, "version": str(manifest.get("version", "unknown")),
+                                         "executables": sorted(manifest["executables"])})
+                    except SandboxUnavailable:
+                        continue
+            return {"configured": True, "runtimes": runtimes, "reason": None}
+        except OSError as exc:
+            return {"configured": True, "runtimes": [], "reason": str(exc)}
+
+    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None) -> list[str]:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
         candidate = workspace.absolute()
@@ -183,21 +363,39 @@ class SandboxRunner:
         if not candidate.is_dir():
             raise SandboxUnavailable("Workspace directory is unavailable.")
         workspace = candidate
-        command = [self._bwrap, "--die-with-parent", "--new-session", "--unshare-all",
-                   "--clearenv", "--ro-bind", "/usr", "/usr"]
-        for source in ("/bin", "/sbin", "/lib", "/lib64"):
-            if Path(source).exists():
-                command.extend(["--ro-bind", source, source])
-        certs = Path("/etc/ssl/certs")
-        if certs.exists():
-            command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
+        profile = self._runtime_profile(runtime)
+        rootfs_path = None
+        if profile and profile[1].get("rootfs"):
+            runtime_path, manifest = profile
+            rootfs_path = runtime_path / manifest["rootfs"]
+            command = [self._bwrap, "--die-with-parent", "--unshare-all",
+                       "--clearenv", "--ro-bind", str(rootfs_path), "/"]
+        else:
+            command = [self._bwrap, "--die-with-parent", "--unshare-all",
+                       "--clearenv", "--ro-bind", "/usr", "/usr"]
+            if profile:
+                runtime_path, manifest = profile
+                command.extend(["--ro-bind", str(runtime_path), "/opt/tomos-runtime"])
+            for source in ("/bin", "/sbin", "/lib", "/lib64"):
+                if Path(source).exists():
+                    command.extend(["--ro-bind", source, source])
+            certs = Path("/etc/ssl/certs")
+            if certs.exists():
+                command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
         command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
                         "--dir", "/workspace", "--bind", str(workspace), "/workspace",
                         "--chdir", "/workspace", "--setenv", "HOME", "/tmp",
                         "--setenv", "TMPDIR", "/tmp", "--setenv", "CI", "1",
-                        "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
+                        "--setenv", "PATH", ("/opt/tomos-runtime/bin:/usr/local/bin:/usr/bin:/bin"
+                                                   if profile else "/usr/local/bin:/usr/bin:/bin"),
                         "--setenv", "LANG", "C.UTF-8", "--"])
-        command.extend(argv)
+        actual_argv = list(argv)
+        if profile:
+            relative = manifest["executables"].get(argv[0])
+            if not relative:
+                raise SandboxUnavailable("Curated runtime does not provide executable: " + argv[0])
+            actual_argv[0] = ("/" + relative if rootfs_path else "/opt/tomos-runtime/" + relative)
+        command.extend(actual_argv)
         return command
 
     @staticmethod
@@ -220,17 +418,29 @@ class SandboxRunner:
             # Audit failure is a security failure: do not claim an audited run.
             raise SandboxUnavailable("Could not write the sandbox audit log.")
 
-    def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300) -> subprocess.CompletedProcess:
+    def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
+            runtime: str | None = None, cancel_event=None, progress_callback=None) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
-        command = self._command(argv, workspace)
+        command = self._command(argv, workspace, runtime=runtime)
+        seccomp = self._seccomp_filter()
+        if seccomp is not None:
+            marker = command.index("--")
+            command[marker:marker] = ["--seccomp", str(seccomp.fileno())]
         started = time.monotonic()
         # Prove the audit destination is writable before launching untrusted code.
         # A post-execution audit failure is too late to preserve the fail-closed policy.
-        job_cgroup = self._create_job_cgroup()
+        try:
+            job_cgroup = self._create_job_cgroup()
+        except Exception:
+            if seccomp is not None:
+                library, context = seccomp._tomos_library, seccomp._tomos_context
+                seccomp.close()
+                library.seccomp_release(context)
+            raise
         try:
             self._audit({"timestamp": time.time(), "argv": list(argv),
                          "workspace": str(workspace.absolute()), "status": "started",
@@ -241,40 +451,95 @@ class SandboxRunner:
                     self._kill_cgroup(job_cgroup)
                 finally:
                     self._remove_cgroup(job_cgroup)
+            if seccomp is not None:
+                library, context = seccomp._tomos_library, seccomp._tomos_context
+                seccomp.close()
+                library.seccomp_release(context)
             raise
-        def child_setup() -> None:
-            self._limits()
-            if job_cgroup is not None:
-                self._attach_cgroup(job_cgroup)
+        launcher = Path(__file__).with_name("sandbox_exec.py")
+        launch_command = [sys.executable, str(launcher), str(job_cgroup or ""), json.dumps(command)]
+        process = None
         try:
-            result = subprocess.run(
-                command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
-                text=True, capture_output=True, timeout=timeout, shell=False,
-                preexec_fn=child_setup,
+            if cancel_event is not None and cancel_event.is_set():
+                self._audit({"timestamp": time.time(), "argv": list(argv),
+                             "workspace": str(workspace.absolute()), "status": "cancelled",
+                             "duration_seconds": round(time.monotonic()-started, 3)})
+                raise SandboxUnavailable("Sandbox command was cancelled before launch.")
+            process = subprocess.Popen(
+                launch_command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,
+                pass_fds=(seccomp.fileno(),) if seccomp is not None else (),
             )
+            last_progress = 0.0
+            while True:
+                try:
+                    stdout, stderr = process.communicate(timeout=0.2)
+                    result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+                    break
+                except subprocess.TimeoutExpired:
+                    elapsed = time.monotonic() - started
+                    if progress_callback is not None and elapsed - last_progress >= 1.0:
+                        progress_callback(elapsed)
+                        last_progress = elapsed
+                    cancelled = cancel_event is not None and cancel_event.is_set()
+                    expired = elapsed >= timeout
+                    if cancelled or expired:
+                        if job_cgroup is not None:
+                            self._kill_cgroup(job_cgroup)
+                        else:
+                            import signal
+                            try:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                process.kill()
+                        process.communicate()
+                        status = "cancelled" if cancelled else "timeout"
+                        self._audit({"timestamp": time.time(), "argv": list(argv),
+                                     "workspace": str(workspace.absolute()), "status": status,
+                                     "duration_seconds": round(time.monotonic()-started, 3),
+                                     "cgroup": str(job_cgroup) if job_cgroup else None})
+                        raise SandboxUnavailable("Sandbox command was cancelled." if cancelled
+                                                 else "Sandbox command timed out and was terminated.")
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "returncode": result.returncode, "duration_seconds": round(time.monotonic()-started, 3),
                          "network": "disabled", "cgroup": str(job_cgroup) if job_cgroup else None})
             if result.returncode:
                 raise SandboxUnavailable((result.stderr or result.stdout or "Sandbox command failed")[-3000:])
             return result
-        except subprocess.TimeoutExpired as exc:
-            if job_cgroup is not None:
-                self._kill_cgroup(job_cgroup)
-            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
-                         "status": "timeout", "duration_seconds": round(time.monotonic()-started, 3),
-                         "cgroup": str(job_cgroup) if job_cgroup else None})
-            raise SandboxUnavailable("Sandbox command timed out and was terminated.") from exc
         except (OSError, subprocess.SubprocessError) as exc:
-            if job_cgroup is not None:
-                self._kill_cgroup(job_cgroup)
+            if process is not None and process.poll() is None:
+                if job_cgroup is not None:
+                    self._kill_cgroup(job_cgroup)
+                else:
+                    import signal
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        process.kill()
+                process.communicate()
             self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "status": "launch_error", "error": str(exc)[:1000],
                          "cgroup": str(job_cgroup) if job_cgroup else None})
             raise SandboxUnavailable(f"Could not start the sandbox runtime: {exc}") from exc
+        except Exception:
+            if process is not None and process.poll() is None:
+                if job_cgroup is not None:
+                    self._kill_cgroup(job_cgroup)
+                else:
+                    import signal
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        process.kill()
+                process.communicate()
+            raise
         finally:
             if job_cgroup is not None:
                 try:
                     self._kill_cgroup(job_cgroup)
                 finally:
                     self._remove_cgroup(job_cgroup)
+            if seccomp is not None:
+                library, context = seccomp._tomos_library, seccomp._tomos_context
+                seccomp.close()
+                library.seccomp_release(context)

@@ -858,8 +858,10 @@ async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -
 
 # Agentic coding workspace. Repository commands are constrained and user-approved.
 from app.coding_workspace import CodingWorkspace, CodingError
+from app.coding_jobs import CodingJobManager
 
 _coding = CodingWorkspace()
+_coding_jobs = CodingJobManager(_coding)
 
 
 class CodingConnectRequest(BaseModel):
@@ -882,6 +884,10 @@ class CodingBranchRequest(CodingApprovalRequest):
 
 
 class CodingCheckRequest(CodingApprovalRequest):
+    check: str = Field(min_length=1, max_length=80)
+
+
+class CodingJobRequest(CodingApprovalRequest):
     check: str = Field(min_length=1, max_length=80)
 
 
@@ -967,6 +973,62 @@ async def coding_branch(workspace_id: str, request: CodingBranchRequest) -> dict
 @app.post("/api/coding/workspaces/{workspace_id}/check")
 async def coding_check(workspace_id: str, request: CodingCheckRequest) -> dict:
     return _coding_call(lambda: _coding.run_check(workspace_id, request.check, request.approved))
+
+
+def _coding_job_call(action):
+    try:
+        return action()
+    except (CodingError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/coding/workspaces/{workspace_id}/jobs", status_code=202)
+async def coding_start_job(workspace_id: str, request: CodingJobRequest) -> dict:
+    return _coding_job_call(lambda: _coding_jobs.start(workspace_id, request.check, request.approved))
+
+
+@app.get("/api/coding/workspaces/{workspace_id}/jobs")
+async def coding_job_history(workspace_id: str, limit: int = 20) -> dict:
+    return {"jobs": _coding_job_call(lambda: _coding_jobs.history(workspace_id, limit))}
+
+
+@app.get("/api/coding/jobs/{job_id}")
+async def coding_job_status(job_id: str) -> dict:
+    return _coding_job_call(lambda: _coding_jobs.get(job_id))
+
+
+@app.post("/api/coding/jobs/{job_id}/cancel")
+async def coding_cancel_job(job_id: str) -> dict:
+    return _coding_job_call(lambda: _coding_jobs.cancel(job_id))
+
+
+@app.post("/api/coding/jobs/{job_id}/retry", status_code=202)
+async def coding_retry_job(job_id: str, request: CodingApprovalRequest) -> dict:
+    return _coding_job_call(lambda: _coding_jobs.retry(job_id, request.approved))
+
+
+@app.get("/api/coding/jobs/{job_id}/events")
+async def coding_job_events(job_id: str):
+    _coding_job_call(lambda: _coding_jobs.get(job_id))
+
+    async def event_stream():
+        previous = None
+        while True:
+            job = _coding_jobs.get(job_id)
+            snapshot = {key: job[key] for key in (
+                "id", "workspace_id", "check_name", "status", "progress", "created_at",
+                "started_at", "updated_at", "finished_at", "stdout", "stderr", "error"
+            )}
+            encoded = json.dumps(snapshot, ensure_ascii=False)
+            if encoded != previous:
+                yield "event: update\\ndata: " + encoded + "\\n\\n"
+                previous = encoded
+            if job["status"] in {"succeeded", "failed", "cancelled", "interrupted"}:
+                break
+            await asyncio.sleep(0.75)
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.post("/api/coding/workspaces/{workspace_id}/commit")
