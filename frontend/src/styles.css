@@ -281,3 +281,13 @@
 .sandbox-ready{color:#8ce0bd}.sandbox-blocked{color:#d6ad72}
 .coding-sandbox-card p,.coding-sandbox-card small{font-size:9px;line-height:1.6;color:var(--muted);margin:0}
 .coding-sandbox-card .sandbox-reason{color:#d6ad72;overflow-wrap:anywhere}
+
+
+/* Background coding jobs and persisted execution history */
+.coding-job{display:grid;gap:7px;margin:10px 0;padding:11px;border:1px solid #8ba8ff35;border-radius:9px;background:#0a1423}
+.coding-job>div{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#dce8ff;font-size:10px}
+.coding-job>div span,.coding-job-history>div span{font-size:8px;letter-spacing:.5px;color:#9fb8ed}
+.coding-job p{margin:0;color:#a8b8d3;font-size:9px;line-height:1.6}
+.coding-job-history{margin:10px 0;padding:10px;border:1px solid #8ba8ff24;border-radius:8px;color:#c8d8f4;font-size:9px}
+.coding-job-history>div{display:grid;grid-template-columns:1fr auto;gap:4px;padding:8px 0;border-top:1px solid #8ba8ff20}
+.coding-job-history>div small{grid-column:1/-1;color:#8fa1bf}
