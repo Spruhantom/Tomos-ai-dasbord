@@ -119,7 +119,14 @@ class WindowsSandboxRunner:
             startup.hStdOutput, startup.hStdError = out_handle, err_handle
             startup.hStdInput = wintypes.HANDLE(0)
             command_line = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
-            env = ctypes.create_unicode_buffer("PATH=C:\\Windows\\System32;C:\\Windows\0SystemRoot=C:\\Windows\0TEMP=C:\\Windows\\Temp\0CI=1\0\0")
+            env_values = {
+                "PATH": os.environ.get("PATH", r"C:\Windows\System32"),
+                "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
+                "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
+                "TEMP": str(output_dir), "TMP": str(output_dir), "CI": "1",
+            }
+            env_block = "\0".join(key + "=" + value for key, value in sorted(env_values.items())) + "\0\0"
+            env = ctypes.create_unicode_buffer(env_block)
             flags = 0x00000004 | 0x00000400
             if not advapi.CreateProcessAsUserW(restricted, None, command_line, None, None, True,
                                                flags, env, str(workspace), byref(startup), byref(process)):
