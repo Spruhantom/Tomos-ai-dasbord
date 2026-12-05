@@ -1086,3 +1086,45 @@ async def piper_speak(request: PiperSpeechRequest):
         audio_path, media_type="audio/wav", filename="tomos-speech.wav",
         background=BackgroundTask(audio_path.unlink, missing_ok=True),
     )
+
+
+# Managed Piper voice downloads use a pinned, allow-listed upstream catalogue.
+@app.get("/api/voice/piper/catalog")
+async def piper_voice_catalog() -> dict:
+    return {"voices": piper_tts.catalogue(), "downloads": piper_tts.install_status()}
+
+
+async def _install_piper_voice(voice_id: str) -> None:
+    try:
+        await asyncio.to_thread(piper_tts.install_voice, voice_id)
+    except (ValueError, piper_tts.VoiceInstallError):
+        # The detailed failure is retained in the download status endpoint.
+        return
+
+
+_piper_install_tasks: dict[str, asyncio.Task] = {}
+
+
+@app.post("/api/voice/piper/catalog/install/{voice_id:path}")
+async def install_piper_voice(voice_id: str) -> dict:
+    if voice_id not in {item["id"] for item in piper_tts.catalogue()}:
+        raise HTTPException(status_code=404, detail="Voice is not in the approved catalogue.")
+    current = piper_tts.install_status().get(voice_id, {})
+    if current.get("status") == "downloading":
+        return current
+    task = _piper_install_tasks.get(voice_id)
+    if task and not task.done():
+        return current or {"status": "downloading", "progress": 0}
+    _piper_install_tasks[voice_id] = asyncio.create_task(_install_piper_voice(voice_id))
+    return {"status": "starting", "progress": 0, "voice_id": voice_id}
+
+
+@app.delete("/api/voice/piper/catalog/installed/{voice_id:path}")
+async def uninstall_piper_voice(voice_id: str) -> dict:
+    try:
+        await asyncio.to_thread(piper_tts.uninstall_voice, voice_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except piper_tts.VoiceInstallError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"status": "not_installed", "voice_id": voice_id}
