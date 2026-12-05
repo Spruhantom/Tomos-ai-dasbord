@@ -725,7 +725,7 @@ class SandboxRunner:
         if platform.system() == "Windows":
             from app.windows_sandbox import WindowsSandboxRunner
             return WindowsSandboxRunner(self.audit_path.parent).run(
-                argv, workspace, timeout=timeout, read_only_source=read_only_source, output_dir=output_dir
+                argv, workspace, timeout=timeout, runtime=runtime, read_only_source=read_only_source, output_dir=output_dir
             )
         state = self.status()
         if not state["ready"]:
