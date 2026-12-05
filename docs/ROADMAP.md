@@ -100,13 +100,17 @@
 - [x] Add Git status, feature branch creation and selected-file commits
 - [x] Add GitHub push and pull-request creation using a backend-only GitHub token
 - [ ] Re-enable optional REA (Reverse Engineer Anything) analysis only after its CLI/MCP execution is integrated and tested inside the sandbox
-- [ ] Add live agent task streaming, cancellation, resumable sessions and persistent task history
+- [x] Add background coding-check jobs with live progress updates, cancellation and persistent SQLite history
+- [ ] Add resumable coding sessions that can safely continue interrupted agent tasks
 - [x] Add specialist-agent handoffs for research, architecture and QA/security review
 - [x] Add initial Linux bubblewrap sandbox for approved coding checks; fail closed when disabled or unavailable, with no network, workspace-only writes, resource limits and audit log
 - [x] Probe namespace support before reporting the sandbox as available; reject symlinked workspace paths
 - [x] Preflight audit-log writability before starting an untrusted process
 - [x] Add optional delegated cgroup v2 per-execution memory, CPU and PID quotas; support mandatory cgroup mode
-- [ ] Add seccomp, curated runtime images and cross-platform isolation before generated skill execution
+- [x] Add opt-in real bubblewrap/seccomp integration tests to Linux CI (skips when runner namespace policy prevents execution)
+- [x] Add optional libseccomp deny-list filtering applied by bubblewrap after namespace setup
+- [x] Add curated executable runtime profiles with manifest validation and read-only mounts
+- [ ] Build hermetic per-tool runtime root-filesystem images and cross-platform isolation before generated skill execution
 - [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
 - [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
 - [ ] Add private-repository credential onboarding and fine-grained GitHub App permissions
