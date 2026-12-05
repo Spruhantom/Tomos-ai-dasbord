@@ -67,6 +67,7 @@ Set `VITE_API_BASE_URL=http://localhost:8000` in `frontend/.env.local` if the ba
 
 ## Documentation
 
+- [Linux one-command installation](docs/INSTALL_LINUX.md)
 - [AI provider setup](docs/PROVIDERS.md)
 - [Local models and llama.cpp runtime](docs/LOCAL_MODELS.md)
 - [Offline Moonshine speech recognition](docs/OFFLINE_VOICE.md)
