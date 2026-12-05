@@ -153,7 +153,7 @@ def test_download_artifact_rejects_checksum_mismatch(monkeypatch, tmp_path):
 def test_install_voice_stages_and_atomically_installs_pair(monkeypatch, tmp_path):
     monkeypatch.setattr(piper_tts, "voice_root", lambda: tmp_path)
     voice = piper_tts.VOICE_CATALOG[0]
-    def fake_download(artifact, destination, voice_id, index, total):
+    def fake_download(artifact, destination, voice_id, index, total, base_downloaded=0):
         if artifact["path"].endswith(".json"):
             destination.write_text(json.dumps({"audio": {"sample_rate": 22050}, "language": {"name": "English"}}), encoding="utf-8")
         else:
