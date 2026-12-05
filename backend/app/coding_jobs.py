@@ -142,7 +142,7 @@ class CodingJobManager:
         if event is None:
             raise ValueError("This job is no longer attached to an active worker.")
         event.set()
-        self._update(job_id, status="cancelling", progress="Cancellation requested; stopping sandbox processes.")
+        self._update(job_id, progress="Cancellation requested; stopping sandbox processes.")
         return self.get(job_id)
 
     def retry(self, job_id: str, approved: bool):
