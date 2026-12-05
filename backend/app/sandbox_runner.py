@@ -11,6 +11,8 @@ import os
 import ctypes
 import errno
 import hashlib
+import base64
+import binascii
 import stat
 import tempfile
 import platform
@@ -306,6 +308,37 @@ class SandboxRunner:
                 digest.update(bytes([0]))
         return digest.hexdigest()
 
+    @staticmethod
+    def _verify_runtime_signature(manifest: dict) -> None:
+        """Verify Ed25519 signature against explicitly trusted public keys."""
+        encoded_keys = os.getenv("TOMOS_RUNTIME_TRUSTED_ED25519_KEYS", "").strip()
+        signature_text = manifest.get("signature")
+        if not encoded_keys or not isinstance(signature_text, str):
+            raise ValueError("Signed runtime manifest and TOMOS_RUNTIME_TRUSTED_ED25519_KEYS are required.")
+        try:
+            from cryptography.exceptions import InvalidSignature
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+            signature = base64.b64decode(signature_text, validate=True)
+            if len(signature) != 64:
+                raise ValueError("Runtime signature must be a 64-byte Ed25519 signature.")
+            signed = dict(manifest)
+            signed.pop("signature", None)
+            payload = json.dumps(signed, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            for encoded in encoded_keys.split(","):
+                try:
+                    raw_key = base64.b64decode(encoded.strip(), validate=True)
+                    if len(raw_key) != 32:
+                        continue
+                    Ed25519PublicKey.from_public_bytes(raw_key).verify(signature, payload)
+                    return
+                except (ValueError, binascii.Error, InvalidSignature):
+                    continue
+            raise ValueError("Runtime manifest signature is not trusted.")
+        except ImportError as exc:
+            raise ValueError("Ed25519 verification dependency is unavailable.") from exc
+        except binascii.Error as exc:
+            raise ValueError("Runtime signature or trusted public key is not valid base64.") from exc
+
     def _runtime_profile(self, name: str | None):
         if not name:
             return None
@@ -325,6 +358,10 @@ class SandboxRunner:
             manifest = json.loads((root / "runtime.json").read_text(encoding="utf-8"))
             if not isinstance(manifest, dict) or manifest.get("name") != name:
                 raise ValueError("Runtime manifest does not match its directory.")
+            # Full rootfs images are security-sensitive executable payloads:
+            # never trust a checksum unless the manifest itself is authenticated.
+            if manifest.get("rootfs") is not None:
+                self._verify_runtime_signature(manifest)
             rootfs_value = manifest.get("rootfs")
             image_root = None
             if rootfs_value is not None:
