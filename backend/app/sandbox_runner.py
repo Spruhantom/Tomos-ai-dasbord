@@ -581,9 +581,6 @@ class SandboxRunner:
             key = self._audit_key()
             segment_dir = self.audit_path.parent / "audit-segments"
             segment_dir.mkdir(mode=0o700, exist_ok=True)
-            # A required external anchor must be confirmed before accepting new events.
-            for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
-                self._anchor_audit_segment(old_segment, key)
             with self.audit_path.open("a+", encoding="utf-8") as stream:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
                 previous_mac = ""
@@ -614,6 +611,9 @@ class SandboxRunner:
                                     "Sandbox audit integrity verification failed at " +
                                     audit_file.name + " line " + str(line_number) + "."
                                 ) from exc
+                # Verify the complete chain above before asking the remote service to anchor it.
+                for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
+                    self._anchor_audit_segment(old_segment, key)
                 signed_record = dict(record)
                 if key is not None:
                     mac = hmac.new(
