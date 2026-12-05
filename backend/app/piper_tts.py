@@ -197,7 +197,7 @@ def _download_artifact(artifact: dict, destination: Path, voice_id: str, index: 
         if artifact.get("size_bytes") and received != artifact["size_bytes"]:
             raise VoiceInstallError("Downloaded voice file size did not match the published size.")
         if digest.hexdigest().lower() != artifact["checksum"].lower():
-            raise VoiceInstallError(f"Checksum verification failed for {Path(artifact['path']).name}.")
+            raise VoiceInstallError(f"Checksum verification failed for {Path(artifact.get('path', destination.name)).name}.")
         return received
     except (httpx.HTTPError, OSError, ValueError) as exc:
         destination.unlink(missing_ok=True)
