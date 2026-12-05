@@ -578,165 +578,166 @@ class SandboxRunner:
     def _audit_payload(record: dict) -> bytes:
         return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
+    def _acquire_audit_lock(self):
+        lock_path = self.audit_path.with_name(self.audit_path.name + ".lock")
+        lock_stream = lock_path.open("a+b")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock_stream.seek(0)
+                msvcrt.locking(lock_stream.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
+            return lock_stream
+        except Exception:
+            lock_stream.close()
+            raise
+
+    @staticmethod
+    def _release_audit_lock(lock_stream) -> None:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock_stream.seek(0)
+                msvcrt.locking(lock_stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_stream.close()
+
     def _audit(self, record: dict) -> None:
         try:
-            import fcntl
             max_bytes = int(os.getenv("TOMOS_AUDIT_MAX_BYTES", str(50 * 1024 * 1024)))
             if max_bytes < 1024:
                 raise SandboxUnavailable("TOMOS_AUDIT_MAX_BYTES must be at least 1024.")
             if self.audit_path.exists() and self.audit_path.stat().st_size >= max_bytes:
                 self.rotate_audit_log(force=False)
             key = self._audit_key()
-            with self.audit_path.open("a+", encoding="utf-8") as stream:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-                stream.seek(0)
-                previous_mac = ""
-                for line_number, line in enumerate(stream, start=1):
-                    try:
-                        existing = json.loads(line)
-                        integrity = existing.pop("integrity", None)
-                        if key is None:
-                            if integrity is not None:
-                                raise ValueError("Signed audit log requires its HMAC key.")
-                            continue
-                        if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
-                            raise ValueError("Unsigned or malformed record in signed audit log.")
-                        if integrity.get("prev") != previous_mac:
-                            raise ValueError("Sandbox audit hash chain is broken.")
-                        supplied_mac = integrity.get("mac")
-                        expected_mac = hmac.new(
-                            key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
+            lock_stream = self._acquire_audit_lock()
+            try:
+                with self.audit_path.open("a+", encoding="utf-8") as stream:
+                    stream.seek(0)
+                    previous_mac = ""
+                    for line_number, line in enumerate(stream, start=1):
+                        try:
+                            existing = json.loads(line)
+                            integrity = existing.pop("integrity", None)
+                            if key is None:
+                                if integrity is not None:
+                                    raise ValueError("Signed audit log requires its HMAC key.")
+                                continue
+                            if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
+                                raise ValueError("Unsigned or malformed record in signed audit log.")
+                            if integrity.get("prev") != previous_mac:
+                                raise ValueError("Sandbox audit hash chain is broken.")
+                            supplied_mac = integrity.get("mac")
+                            expected_mac = hmac.new(
+                                key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
+                                hashlib.sha256
+                            ).hexdigest()
+                            if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
+                                raise ValueError("Sandbox audit record authentication failed.")
+                            previous_mac = supplied_mac
+                        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                            raise SandboxUnavailable(
+                                "Sandbox audit integrity verification failed at line " + str(line_number) + "."
+                            ) from exc
+                    if key is not None:
+                        signed_record = dict(record)
+                        mac = hmac.new(
+                            key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(signed_record),
                             hashlib.sha256
                         ).hexdigest()
-                        if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
-                            raise ValueError("Sandbox audit record authentication failed.")
-                        previous_mac = supplied_mac
-                    except (ValueError, TypeError, json.JSONDecodeError) as exc:
-                        raise SandboxUnavailable(
-                            "Sandbox audit integrity verification failed at line " + str(line_number) + "."
-                        ) from exc
-                if key is not None:
-                    signed_record = dict(record)
-                    mac = hmac.new(
-                        key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(signed_record),
-                        hashlib.sha256
-                    ).hexdigest()
-                    signed_record["integrity"] = {"alg": "HMAC-SHA256", "prev": previous_mac, "mac": mac}
-                    output = signed_record
-                else:
-                    output = record
-                stream.seek(0, os.SEEK_END)
-                stream.write(json.dumps(output, sort_keys=True) + "\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-                self.audit_path.chmod(0o600)
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                        signed_record["integrity"] = {"alg": "HMAC-SHA256", "prev": previous_mac, "mac": mac}
+                        output = signed_record
+                    else:
+                        output = record
+                    stream.seek(0, os.SEEK_END)
+                    stream.write(json.dumps(output, sort_keys=True) + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                    self.audit_path.chmod(0o600)
+            finally:
+                self._release_audit_lock(lock_stream)
         except SandboxUnavailable:
             raise
-        except (OSError, ImportError) as exc:
+        except (OSError, ImportError, ValueError) as exc:
             raise SandboxUnavailable("Could not write or verify the sandbox audit log.") from exc
-
-    @staticmethod
-    def _validate_no_symlink_components(path: Path) -> Path:
-        candidate = path.absolute()
-        current = Path(candidate.anchor)
-        for part in candidate.parts[1:]:
-            current = current / part
-            if current.is_symlink():
-                raise SandboxUnavailable("Sandbox paths containing symbolic links are not supported.")
-        return candidate
-
-    @staticmethod
-    def _prepare_source_snapshot(source: Path, snapshot: Path, max_bytes: int = 1024 * 1024 * 1024) -> None:
-        total = 0
-        for current, dirnames, filenames in os.walk(source, topdown=True, followlinks=False):
-            current_path = Path(current)
-            for name in list(dirnames) + filenames:
-                item = current_path / name
-                info = item.lstat()
-                if stat.S_ISLNK(info.st_mode) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
-                    raise SandboxUnavailable("Source snapshot rejects symbolic links and special files.")
-                if stat.S_ISREG(info.st_mode):
-                    if info.st_nlink > 1:
-                        raise SandboxUnavailable("Source snapshot rejects hard-linked files.")
-                    total += info.st_size
-                    if total > max_bytes:
-                        raise SandboxUnavailable("Source snapshot exceeds the 1 GiB safety limit.")
-        shutil.copytree(source, snapshot, symlinks=False, copy_function=shutil.copy2)
 
     def rotate_audit_log(self, force: bool = True) -> dict:
         """Verify and rotate the current signed segment, anchoring it remotely when configured."""
         key = self._audit_key()
         if key is None:
             raise SandboxUnavailable("Audit rotation requires TOMOS_AUDIT_HMAC_KEY.")
-        import fcntl
+        lock_stream = None
         try:
-            with self.audit_path.open("a+", encoding="utf-8") as stream:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-                stream.seek(0)
-                raw = stream.read().encode("utf-8")
-                previous_mac = ""
-                for line_number, line in enumerate(raw.decode("utf-8").splitlines(), start=1):
-                    record = json.loads(line)
-                    integrity = record.pop("integrity", None)
-                    if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256" or integrity.get("prev") != previous_mac:
-                        raise SandboxUnavailable("Audit rotation refused: chain is invalid at line " + str(line_number))
-                    expected = hmac.new(key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(record), hashlib.sha256).hexdigest()
-                    if not isinstance(integrity.get("mac"), str) or not hmac.compare_digest(integrity["mac"], expected):
-                        raise SandboxUnavailable("Audit rotation refused: authentication failed at line " + str(line_number))
-                    previous_mac = integrity["mac"]
-                if not raw:
-                    raise SandboxUnavailable("Audit rotation refused: current segment is empty.")
-                max_bytes = int(os.getenv("TOMOS_AUDIT_MAX_BYTES", str(50 * 1024 * 1024)))
-                if not force and len(raw) < max_bytes:
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-                    return {"rotated": False, "reason": "segment is below the configured size threshold"}
-                segment_digest = hashlib.sha256(raw).hexdigest()
-                anchor_url = os.getenv("TOMOS_AUDIT_ANCHOR_URL", "").strip()
-                anchor_required = os.getenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "0") == "1"
-                if anchor_url:
-                    from urllib.parse import urlparse
-                    if urlparse(anchor_url).scheme != "https":
-                        raise SandboxUnavailable("Audit anchor endpoint must use HTTPS.")
-                    payload = json.dumps({"algorithm": "SHA-256", "segment_sha256": segment_digest,
-                                          "final_hmac": previous_mac, "bytes": len(raw),
-                                          "timestamp": time.time()}, sort_keys=True).encode()
-                    headers = {"Content-Type": "application/json"}
-                    token = os.getenv("TOMOS_AUDIT_ANCHOR_TOKEN", "").strip()
-                    if token:
-                        headers["Authorization"] = "Bearer " + token
-                    request = urllib.request.Request(anchor_url, data=payload, headers=headers, method="POST")
-                    try:
-                        with urllib.request.urlopen(request, timeout=10) as response:
-                            if not 200 <= response.status < 300:
-                                raise SandboxUnavailable("External audit anchor rejected the segment.")
-                    except (OSError, urllib.error.URLError) as exc:
-                        raise SandboxUnavailable("External audit anchoring failed; log was not rotated.") from exc
-                elif anchor_required:
-                    raise SandboxUnavailable("External audit anchoring is required but TOMOS_AUDIT_ANCHOR_URL is missing.")
-                archived = self.audit_path.with_name(
-                    self.audit_path.stem + "." + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "." + uuid.uuid4().hex[:8] + self.audit_path.suffix
-                )
-                checkpoint = {"event": "segment_checkpoint", "previous_segment": archived.name,
-                              "previous_segment_sha256": segment_digest, "previous_final_hmac": previous_mac,
-                              "timestamp": time.time()}
-                mac = hmac.new(key, bytes([10]) + self._audit_payload(checkpoint), hashlib.sha256).hexdigest()
-                checkpoint["integrity"] = {"alg": "HMAC-SHA256", "prev": "", "mac": mac}
-                temporary = self.audit_path.with_name(self.audit_path.name + ".new-" + uuid.uuid4().hex)
-                with temporary.open("x", encoding="utf-8") as checkpoint_stream:
-                    checkpoint_stream.write(json.dumps(checkpoint, sort_keys=True) + "\n")
-                    checkpoint_stream.flush()
-                    os.fsync(checkpoint_stream.fileno())
-                temporary.chmod(0o600)
-                os.replace(self.audit_path, archived)
-                os.replace(temporary, self.audit_path)
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-                return {"rotated": True, "archive": str(archived), "segment_sha256": segment_digest,
-                        "anchored": bool(anchor_url)}
+            lock_stream = self._acquire_audit_lock()
+            raw = self.audit_path.read_bytes() if self.audit_path.exists() else b""
+            previous_mac = ""
+            for line_number, line in enumerate(raw.decode("utf-8").splitlines(), start=1):
+                record = json.loads(line)
+                integrity = record.pop("integrity", None)
+                if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256" or integrity.get("prev") != previous_mac:
+                    raise SandboxUnavailable("Audit rotation refused: chain is invalid at line " + str(line_number))
+                expected = hmac.new(key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(record), hashlib.sha256).hexdigest()
+                if not isinstance(integrity.get("mac"), str) or not hmac.compare_digest(integrity["mac"], expected):
+                    raise SandboxUnavailable("Audit rotation refused: authentication failed at line " + str(line_number))
+                previous_mac = integrity["mac"]
+            if not raw:
+                raise SandboxUnavailable("Audit rotation refused: current segment is empty.")
+            max_bytes = int(os.getenv("TOMOS_AUDIT_MAX_BYTES", str(50 * 1024 * 1024)))
+            if not force and len(raw) < max_bytes:
+                return {"rotated": False, "reason": "segment is below the configured size threshold"}
+            segment_digest = hashlib.sha256(raw).hexdigest()
+            anchor_url = os.getenv("TOMOS_AUDIT_ANCHOR_URL", "").strip()
+            anchor_required = os.getenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "0") == "1"
+            if anchor_url:
+                from urllib.parse import urlparse
+                if urlparse(anchor_url).scheme != "https":
+                    raise SandboxUnavailable("Audit anchor endpoint must use HTTPS.")
+                payload = json.dumps({"algorithm": "SHA-256", "segment_sha256": segment_digest,
+                                      "final_hmac": previous_mac, "bytes": len(raw),
+                                      "timestamp": time.time()}, sort_keys=True).encode()
+                headers = {"Content-Type": "application/json"}
+                token = os.getenv("TOMOS_AUDIT_ANCHOR_TOKEN", "").strip()
+                if token:
+                    headers["Authorization"] = "Bearer " + token
+                request = urllib.request.Request(anchor_url, data=payload, headers=headers, method="POST")
+                try:
+                    with urllib.request.urlopen(request, timeout=10) as response:
+                        if not 200 <= response.status < 300:
+                            raise SandboxUnavailable("External audit anchor rejected the segment.")
+                except (OSError, urllib.error.URLError) as exc:
+                    raise SandboxUnavailable("External audit anchoring failed; log was not rotated.") from exc
+            elif anchor_required:
+                raise SandboxUnavailable("External audit anchoring is required but TOMOS_AUDIT_ANCHOR_URL is missing.")
+            archived = self.audit_path.with_name(
+                self.audit_path.stem + "." + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "." + uuid.uuid4().hex[:8] + self.audit_path.suffix
+            )
+            checkpoint = {"event": "segment_checkpoint", "previous_segment": archived.name,
+                          "previous_segment_sha256": segment_digest, "previous_final_hmac": previous_mac,
+                          "timestamp": time.time()}
+            mac = hmac.new(key, bytes([10]) + self._audit_payload(checkpoint), hashlib.sha256).hexdigest()
+            checkpoint["integrity"] = {"alg": "HMAC-SHA256", "prev": "", "mac": mac}
+            temporary = self.audit_path.with_name(self.audit_path.name + ".new-" + uuid.uuid4().hex)
+            with temporary.open("x", encoding="utf-8") as checkpoint_stream:
+                checkpoint_stream.write(json.dumps(checkpoint, sort_keys=True) + "\n")
+                checkpoint_stream.flush()
+                os.fsync(checkpoint_stream.fileno())
+            temporary.chmod(0o600)
+            os.replace(self.audit_path, archived)
+            os.replace(temporary, self.audit_path)
+            return {"rotated": True, "archive": str(archived), "segment_sha256": segment_digest,
+                    "anchored": bool(anchor_url)}
         except SandboxUnavailable:
             raise
         except (OSError, ValueError, TypeError, json.JSONDecodeError, ImportError) as exc:
             raise SandboxUnavailable("Could not safely rotate the sandbox audit log: " + str(exc)) from exc
+        finally:
+            if lock_stream is not None:
+                self._release_audit_lock(lock_stream)
 
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
             runtime: str | None = None, cancel_event=None, progress_callback=None,
