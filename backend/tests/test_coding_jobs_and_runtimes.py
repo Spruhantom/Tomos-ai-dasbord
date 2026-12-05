@@ -247,6 +247,9 @@ def test_full_rootfs_digest_rejects_tampering(tmp_path, monkeypatch):
 
 
 def test_full_rootfs_requires_digest_and_rejects_symlinks(tmp_path, monkeypatch):
+    import base64
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from app.sandbox_runner import SandboxRunner, SandboxUnavailable
 
     root = tmp_path / "runtimes"
@@ -257,20 +260,34 @@ def test_full_rootfs_requires_digest_and_rejects_symlinks(tmp_path, monkeypatch)
     executable = rootfs / "usr/bin/python3"
     executable.write_text("#!/bin/sh\\nexit 0\\n", encoding="utf-8")
     executable.chmod(0o755)
-    (image / "runtime.json").write_text(json.dumps({
-        "name": "python", "rootfs": "rootfs",
-        "executables": {"python": "usr/bin/python3"}
-    }), encoding="utf-8")
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw
+    )
+    monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_ED25519_KEYS", base64.b64encode(public_key).decode())
     monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
     runner = SandboxRunner(tmp_path / "data")
+
+    def write_signed(manifest):
+        payload = json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        signed = dict(manifest)
+        signed["signature"] = base64.b64encode(private_key.sign(payload)).decode()
+        (image / "runtime.json").write_text(json.dumps(signed), encoding="utf-8")
+
+    missing_digest = {
+        "name": "python", "rootfs": "rootfs",
+        "executables": {"python": "usr/bin/python3"}
+    }
+    write_signed(missing_digest)
     with pytest.raises(SandboxUnavailable, match="rootfs_sha256"):
         runner._runtime_profile("python")
+
     (rootfs / "usr/bin/linked-python").symlink_to(executable)
-    (image / "runtime.json").write_text(json.dumps({
-        "name": "python", "rootfs": "rootfs",
-        "rootfs_sha256": SandboxRunner._rootfs_sha256(rootfs) if False else "0" * 64,
+    linked_manifest = {
+        "name": "python", "rootfs": "rootfs", "rootfs_sha256": "0" * 64,
         "executables": {"python": "usr/bin/python3"}
-    }), encoding="utf-8")
+    }
+    write_signed(linked_manifest)
     with pytest.raises(SandboxUnavailable, match="symlink"):
         runner._runtime_profile("python")
 
