@@ -481,7 +481,8 @@ class SandboxRunner:
         except OSError as exc:
             return {"configured": True, "runtimes": [], "reason": str(exc)}
 
-    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None) -> list[str]:
+    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None,
+                 read_only_source: bool = False, output_dir: Path | None = None) -> list[str]:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
         candidate = workspace.absolute()
@@ -493,6 +494,14 @@ class SandboxRunner:
         if not candidate.is_dir():
             raise SandboxUnavailable("Workspace directory is unavailable.")
         workspace = candidate
+        output = None
+        if read_only_source:
+            if output_dir is None:
+                raise SandboxUnavailable("Read-only source mode requires a separate output directory.")
+            output = self._validate_no_symlink_components(output_dir)
+            if output == workspace or workspace in output.parents or output in workspace.parents:
+                raise SandboxUnavailable("Sandbox output directory must be separate from the source workspace.")
+            output.mkdir(parents=True, exist_ok=True)
         profile = self._runtime_profile(runtime)
         rootfs_path = None
         if profile and profile[1].get("rootfs"):
@@ -513,8 +522,11 @@ class SandboxRunner:
             if certs.exists():
                 command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
         command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-                        "--dir", "/workspace", "--bind", str(workspace), "/workspace",
-                        "--chdir", "/workspace", "--setenv", "HOME", "/tmp",
+                        "--dir", "/workspace",
+                        "--ro-bind" if read_only_source else "--bind", str(workspace), "/workspace"])
+        if read_only_source:
+            command.extend(["--dir", "/output", "--bind", str(output), "/output"])
+        command.extend(["--chdir", "/workspace", "--setenv", "HOME", "/tmp",
                         "--setenv", "TMPDIR", "/tmp", "--setenv", "CI", "1",
                         "--setenv", "PATH", ("/opt/tomos-runtime/bin:/usr/local/bin:/usr/bin:/bin"
                                                    if profile else "/usr/local/bin:/usr/bin:/bin"),
@@ -751,15 +763,12 @@ class SandboxRunner:
                 snapshot_context.cleanup()
                 raise
         try:
-            command = self._command(argv, execution_workspace, runtime=runtime)
+            command = self._command(argv, execution_workspace, runtime=runtime,
+                                    read_only_source=read_only_source, output_dir=output_dir)
         except Exception:
             if snapshot_context is not None:
                 snapshot_context.cleanup()
             raise
-        if read_only_source:
-            marker = command.index("--")
-            workspace_marker = command.index("--bind", 0, marker)
-            command[workspace_marker:workspace_marker + 3] = ["--ro-bind", str(execution_workspace), "/workspace", "--dir", "/output", "--bind", str(output), "/output"]
         try:
             seccomp = self._seccomp_filter()
         except Exception:
