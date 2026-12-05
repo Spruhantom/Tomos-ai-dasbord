@@ -697,7 +697,6 @@ class SandboxRunner:
                 archived = self.audit_path.with_name(
                     self.audit_path.stem + "." + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "." + uuid.uuid4().hex[:8] + self.audit_path.suffix
                 )
-                os.replace(self.audit_path, archived)
                 checkpoint = {"event": "segment_checkpoint", "previous_segment": archived.name,
                               "previous_segment_sha256": segment_digest, "previous_final_hmac": previous_mac,
                               "timestamp": time.time()}
