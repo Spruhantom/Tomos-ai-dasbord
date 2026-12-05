@@ -17,7 +17,8 @@
 - [x] Streaming chat API and browser-persisted conversation history
 
 ## Milestone 3 — Voice-first assistant
-- [ ] Streaming speech-to-text
+- [x] Add a downloadable catalogue of optional offline speech engines/models (Moonshine Voice, Whisper.cpp Tiny and VOSK Small)
+- [ ] Integrate a selectable local streaming speech-to-text runtime into the Voice Centre
 - [x] Optional browser speech synthesis for AI replies with interrupt/cancel
 - [x] Click-to-talk browser dictation with interruption of spoken replies
 - [x] Explain unsupported browsers, blocked microphone access, missing devices, no-speech and recognition-service errors in the cockpit
