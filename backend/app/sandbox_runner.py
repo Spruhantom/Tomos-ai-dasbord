@@ -141,6 +141,11 @@ class SandboxRunner:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
         command = self._command(argv, workspace)
         started = time.monotonic()
+        # Prove the audit destination is writable before launching untrusted code.
+        # A post-execution audit failure is too late to preserve the fail-closed policy.
+        self._audit({"timestamp": time.time(), "argv": list(argv),
+                     "workspace": str(workspace.absolute()), "status": "started",
+                     "network": "disabled"})
         try:
             result = subprocess.run(
                 command, cwd="/", env={"PATH": "/usr/local/bin:/usr/bin:/bin", "CI": "1"},
@@ -154,7 +159,7 @@ class SandboxRunner:
                 raise SandboxUnavailable((result.stderr or result.stdout or "Sandbox command failed")[-3000:])
             return result
         except subprocess.TimeoutExpired as exc:
-            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.resolve()),
+            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace.absolute()),
                          "status": "timeout", "duration_seconds": round(time.monotonic()-started, 3)})
             raise SandboxUnavailable("Sandbox command timed out and was terminated.") from exc
         except OSError as exc:

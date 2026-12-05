@@ -13,9 +13,9 @@ Approved coding-workspace checks are routed through this runner. If the runtime 
 - System runtime directories are mounted read-only as needed to launch tools.
 - The user's home directory, Git configuration, credential stores, and inherited host environment are not mounted or passed through.
 - A private temporary directory is provided as /tmp; HOME points there.
-- CPU time (300 seconds), address space (2 GiB), file size (256 MiB), open files (128), process count (64 where supported), and core dumps are constrained.
+- CPU time (300 seconds), address space (2 GiB), file size (256 MiB), open files (128), process-count hint (64 via RLIMIT_NPROC; this is per-UID and is not a strong per-job process quota), and core dumps are constrained.
 - The subprocess has a hard wall-clock timeout of at most 300 seconds.
-- Each execution attempt is written to a user-local JSONL audit log with mode 0600. If audit logging fails, execution is treated as failed.
+- Each execution attempt is written to a user-local JSONL audit log with mode 0600. A start record is written before launching the process, so an unavailable audit destination blocks execution; completion, timeout and launch outcomes are then recorded. If audit logging fails, execution is treated as failed.
 
 ## Enablement
 
@@ -23,4 +23,4 @@ Install bubblewrap using the operating system package manager, then set TOMOS_SA
 
 ## Known limitations and next hardening
 
-This is an initial containment layer, not a claim of a formally verified sandbox. The runtime probe verifies that bubblewrap can launch a minimal process with the requested namespaces, but it does not prove that the host kernel is uncompromised or that every future sandbox invocation will succeed. The runner does not yet provide seccomp syscall filtering, cgroup-enforced memory/PID quotas, a curated per-tool runtime image, read-only source mounts with a separate output directory, signed audit records, or a cross-platform Windows sandbox. Address these before enabling arbitrary generated skill execution. Skill execution remains disabled: this runner currently serves explicitly approved coding checks only. REA is disabled until integrated and tested inside the same boundary.
+This is an initial containment layer, not a claim of a formally verified sandbox. The runtime probe verifies that bubblewrap can launch a minimal process with the requested namespaces, but it does not prove that the host kernel is uncompromised or that every future sandbox invocation will succeed. The runner does not yet provide seccomp syscall filtering, cgroup-enforced memory/PID quotas (the current RLIMIT_AS/RLIMIT_NPROC limits are not equivalent), a curated per-tool runtime image, read-only source mounts with a separate output directory, signed audit records, or a cross-platform Windows sandbox. Address these before enabling arbitrary generated skill execution. Skill execution remains disabled: this runner currently serves explicitly approved coding checks only. REA is disabled until integrated and tested inside the same boundary.
