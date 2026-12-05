@@ -206,3 +206,29 @@
 
 /* Clear, accessible feedback for browser voice-input states and errors. */
 .voice-notice{z-index:2;max-width:340px;margin:12px 0 0;padding:9px 12px;border:1px solid #83aaff38;border-radius:8px;background:#101e34;color:#b9ccef;font-size:9px;line-height:1.55;text-align:center}
+
+
+/* Optional offline speech-to-text module catalogue. */
+.voice-module-section{grid-column:1/-1;display:flex;flex-direction:column;gap:16px;margin-top:2px}
+.voice-module-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.voice-module-heading h2{font-size:19px;margin:8px 0 5px;color:#edf2ff}
+.voice-module-heading p{font-size:10px;line-height:1.6;color:#8796b2;margin:0;max-width:650px}
+.voice-module-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.voice-module-card{min-width:0;padding:17px;border:1px solid var(--line);border-radius:13px;background:linear-gradient(145deg,#131e31,#0e1727);display:flex;flex-direction:column;gap:10px}
+.voice-module-card.recommended{border-color:#7f9dff66;box-shadow:inset 0 0 25px #7194ff0b}
+.voice-module-top{display:flex;align-items:center;justify-content:space-between}
+.voice-module-icon{width:35px;height:35px;border-radius:10px;display:grid;place-items:center;color:#9ebaff;background:#739aff1a}
+.module-size{font-size:9px;color:#aab9d3;padding:5px 8px;border-radius:20px;background:#8298c21a}
+.voice-module-card h3{font-size:12px;line-height:1.4;margin:2px 0 0;color:#e9f0ff}
+.voice-module-card>p{font-size:10px;line-height:1.65;color:#91a0bb;margin:0;min-height:65px}
+.voice-module-meta{display:flex;gap:6px;flex-wrap:wrap}
+.voice-module-meta span{font-size:8px;color:#aebdd6;padding:4px 7px;border-radius:6px;background:#8fa6d51a}
+.voice-module-actions{display:flex;flex-direction:column;gap:7px;margin-top:auto}
+.voice-module-actions>a{display:flex;align-items:center;justify-content:center;gap:7px;text-decoration:none;padding:9px 10px;border-radius:8px;background:#29426d;color:#dce8ff;font-size:9px;font-weight:650}
+.voice-module-actions>a:hover{background:#36578c}
+.voice-module-actions code{font-size:9px;color:#a8b9d8;padding:7px 8px;border-radius:6px;background:#080f1c;overflow-wrap:anywhere}
+.voice-module-card>small{font-size:8px;line-height:1.5;color:#7e90ad}
+.voice-module-card>small a{color:#a8bcff}
+.voice-module-footnote{font-size:8px;color:#7586a3;line-height:1.5;margin:0}
+@media(max-width:900px){.voice-module-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:620px){.voice-module-grid{grid-template-columns:1fr}.voice-module-heading{align-items:flex-start;flex-direction:column}.voice-module-card>p{min-height:0}}
