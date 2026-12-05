@@ -130,3 +130,51 @@ def test_curated_runtime_can_use_a_full_read_only_rootfs(tmp_path, monkeypatch):
     assert ["--ro-bind", str(rootfs), "/"] == command[command.index("--ro-bind"):command.index("--ro-bind") + 3]
     assert "/usr/bin/python3" in command
     assert "/usr" not in command
+
+
+def test_job_cancellation_stops_running_worker(tmp_path):
+    import time
+    import threading
+
+    class SlowSandbox(FakeSandbox):
+        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+            while not cancel_event.wait(0.01):
+                if progress_callback:
+                    progress_callback(1.1)
+            raise RuntimeError("cancelled")
+
+    workspace = fake_workspace(tmp_path)
+    workspace.sandbox = SlowSandbox()
+    manager = CodingJobManager(workspace)
+    job = manager.start("workspace-1", "pytest", True)
+    for _ in range(100):
+        if manager.get(job["id"])["status"] == "running":
+            break
+        time.sleep(0.01)
+    manager.cancel(job["id"])
+    for _ in range(100):
+        job = manager.get(job["id"])
+        if job["status"] == "cancelled":
+            break
+        time.sleep(0.01)
+    assert job["status"] == "cancelled"
+
+
+def test_failed_job_can_be_retried_only_with_approval(tmp_path):
+    import time
+
+    manager = CodingJobManager(fake_workspace(tmp_path))
+    with manager._connect() as db:
+        db.execute(
+            "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            ("failed-job", "workspace-1", "pytest", "pytest -q", "failed", "failed", 1.0, 1.0),
+        )
+    with pytest.raises(ValueError, match="approval"):
+        manager.retry("failed-job", False)
+    retried = manager.retry("failed-job", True)
+    for _ in range(100):
+        retried = manager.get(retried["id"])
+        if retried["status"] in {"succeeded", "failed"}:
+            break
+        time.sleep(0.01)
+    assert retried["status"] == "succeeded"
