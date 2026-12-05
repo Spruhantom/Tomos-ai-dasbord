@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 from datetime import datetime, timezone
 from app.sandbox_runner import SandboxRunner, SandboxUnavailable
+from app.source_snapshot import create_source_snapshot, remove_source_snapshot
 
 class CodingError(ValueError):
     pass
@@ -176,11 +177,17 @@ class CodingWorkspace:
         _, root = self._get(wid)
         command, runtime_name = commands[check]
         runtime = runtime_name if self.sandbox._runtime_root is not None else None
+        artifacts = self.meta.parent / "coding-job-artifacts" / ("manual-" + uuid.uuid4().hex)
+        snapshot, output_dir = create_source_snapshot(root, artifacts / "source", artifacts / "output")
         try:
-            result = self.sandbox.run(command, root, 300, runtime=runtime)
+            result = self.sandbox.run(command, snapshot, 300, runtime=runtime,
+                                      source_read_only=True, output_dir=output_dir)
         except SandboxUnavailable as exc:
             raise CodingError(str(exc)) from exc
-        return {"check": check, "passed": True, "sandboxed": True, "stdout": result.stdout[-10000:], "stderr": result.stderr[-3000:]}
+        finally:
+            remove_source_snapshot(snapshot)
+        return {"check": check, "passed": True, "sandboxed": True,
+                "output_dir": str(output_dir), "stdout": result.stdout[-10000:], "stderr": result.stderr[-3000:]}
 
     def sandbox_status(self):
         return self.sandbox.status()
