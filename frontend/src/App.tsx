@@ -4,6 +4,7 @@ import BuildPanel from './BuildPanel';
 import MemoryVault from './MemoryVault';
 import HereticPanel from './HereticPanel';
 import CodingWorkspacePanel from './CodingWorkspace';
+import { MicTranscriber, ModelArch } from '@moonshine-ai/moonshine-wasm';
 import { Activity, AudioLines, Bot, BookOpen, Boxes, BrainCircuit, Check, ChevronDown, CircleHelp, Command, FileText, Gauge, Headphones, LayoutDashboard, Mic, MicOff, Plus, Send, Settings2, ShieldCheck, Sparkles, Volume2, VolumeX, Workflow, X, Trash2, Radio, Cpu, Play, Download, Code2 } from 'lucide-react';
 
 type Message = { role: 'assistant' | 'user'; content: string };
@@ -26,6 +27,14 @@ export default function App() {
   const [active, setActive] = useState('Overview');
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
+  const [offlineListening, setOfflineListening] = useState(false);
+  const [offlineLoading, setOfflineLoading] = useState(false);
+  const [offlineProgress, setOfflineProgress] = useState(0);
+  const [offlineStatus, setOfflineStatus] = useState('Model not loaded');
+  const [speechInputMode, setSpeechInputMode] = useState<'browser' | 'offline'>(() => localStorage.getItem('tomos-speech-input-mode') === 'offline' ? 'offline' : 'browser');
+  const offlineMic = useRef<MicTranscriber | null>(null);
+  const offlineModelReady = useRef(false);
+  const offlineFinalLines = useRef<string[]>([]);
   const [voiceNotice, setVoiceNotice] = useState('');
   const voiceFailed = useRef(false);
   const speechDetected = useRef(false);
@@ -95,6 +104,7 @@ export default function App() {
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
   useEffect(() => { localStorage.setItem('tomos-chat-history', JSON.stringify(messages.slice(-100))); }, [messages]);
   useEffect(() => { localStorage.setItem('tomos-speak-replies', String(speakReplies)); }, [speakReplies]);
+  useEffect(() => { localStorage.setItem('tomos-speech-input-mode', speechInputMode); }, [speechInputMode]);
   useEffect(() => { localStorage.setItem('tomos-memory-context', String(includeVaultContext)); }, [includeVaultContext]);
   useEffect(() => {
     if (!('speechSynthesis' in window)) return;
@@ -114,9 +124,76 @@ export default function App() {
   useEffect(() => { localStorage.setItem('tomos-speech-rate', String(speechRate)); }, [speechRate]);
   useEffect(() => { localStorage.setItem('tomos-speech-pitch', String(speechPitch)); }, [speechPitch]);
   useEffect(() => { const sync = (event: Event) => setSelectedModel((event as CustomEvent<string>).detail || ''); window.addEventListener('tomos-model-selected', sync); return () => window.removeEventListener('tomos-model-selected', sync); }, []);
-  useEffect(() => () => { recognition.current?.stop(); stopAudioMeter(); }, []);
+  useEffect(() => () => { recognition.current?.stop(); const mic = offlineMic.current; if (mic) { void mic.stop().catch(() => undefined); mic.close(); offlineMic.current = null; } stopAudioMeter(); }, []);
+
+  const toggleOfflineVoice = async () => {
+    if (offlineLoading) return;
+    if (offlineListening) {
+      try {
+        await offlineMic.current?.stop();
+        setVoiceNotice('Offline transcription finished. Review the text before sending.');
+      } catch (error) {
+        setVoiceNotice(error instanceof Error ? error.message : 'Offline speech could not stop cleanly.');
+      }
+      setOfflineListening(false);
+      setListening(false);
+      return;
+    }
+    if (!window.isSecureContext) {
+      setVoiceNotice('Offline microphone access requires a secure context (HTTPS or localhost).');
+      return;
+    }
+    if (!window.crossOriginIsolated) {
+      setVoiceNotice('Offline speech needs cross-origin isolation. Use the TomOS Vite server or a deployment configured with COOP/COEP headers.');
+      return;
+    }
+    setOfflineLoading(true);
+    setOfflineProgress(0);
+    try {
+      let mic = offlineMic.current;
+      if (!mic) {
+        mic = new MicTranscriber()
+          .language('en')
+          .modelArch(ModelArch.TinyStreaming)
+          .onProgress((fraction, file) => {
+            setOfflineProgress(Math.round(fraction * 100));
+            setOfflineStatus(file ? 'Downloading ' + file : 'Downloading offline speech model');
+          })
+          .onText(text => {
+            const draft = [...offlineFinalLines.current, text].filter(Boolean).join(' ');
+            setInput(draft);
+            setVoiceNotice('On-device transcription in progress. Audio stays on this device.');
+          })
+          .onLine(line => {
+            const finalText = line.text.trim();
+            if (finalText) offlineFinalLines.current = [...offlineFinalLines.current, finalText];
+            setInput(offlineFinalLines.current.join(' '));
+          });
+        offlineMic.current = mic;
+      }
+      if (!offlineModelReady.current) {
+        setOfflineStatus('Preparing offline speech model');
+        await mic.load();
+        offlineModelReady.current = true;
+        setOfflineProgress(100);
+        setOfflineStatus('Ready · cached on this device');
+      }
+      await mic.start();
+      setOfflineListening(true);
+      setListening(true);
+      setVoiceNotice('Offline listening is active. Speak naturally, then stop and review your transcript.');
+    } catch (error) {
+      setOfflineStatus('Unavailable');
+      setVoiceNotice(error instanceof Error ? error.message : 'Could not load or start offline speech recognition.');
+      setOfflineListening(false);
+      setListening(false);
+    } finally {
+      setOfflineLoading(false);
+    }
+  };
 
   const toggleVoice = () => {
+    if (offlineListening) { void toggleOfflineVoice(); return; }
     if (listening) { recognition.current?.stop(); recognition.current = null; stopAudioMeter(); setListening(false); return; }
     window.speechSynthesis?.cancel();
     const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -233,12 +310,22 @@ export default function App() {
               <div className="cockpit-state"><span className={listening ? 'state-listening' : sending ? 'state-thinking' : 'state-idle'}/><b>{listening ? 'Listening to you' : sending ? 'Processing your request' : selectedModel ? 'AI system online' : 'System standing by'}</b><small>{selectedModel ? selectedModel.replace('::', ' / ') : 'Connect a model to begin'}</small></div>
               <div className={`voice-wave ${listening ? 'wave-active' : sending ? 'wave-thinking' : ''}`} role="img" aria-label={`Microphone input level ${Math.round(micLevel * 100)} percent`}>{fortyBars.map((_, i) => <i key={i} style={{'--bar': (i % 7) + 1, height: `${3 + micLevel * (12 + (i % 6) * 5)}px`, opacity: 0.3 + micLevel * 0.7} as React.CSSProperties}/>)}</div>
               <div className="cockpit-controls">
-                <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={toggleVoice}><Mic size={17}/>{listening ? 'Stop listening' : 'Speak to TomOS'}</button>
+                <button className={listening ? 'cockpit-control active' : 'cockpit-control primary'} onClick={speechInputMode === 'offline' ? () => void toggleOfflineVoice() : toggleVoice} disabled={offlineLoading}><Mic size={17}/>{offlineLoading ? 'Loading offline model…' : offlineListening ? 'Stop offline listening' : 'Speak to TomOS'}</button>
                 <button className={speakReplies ? 'cockpit-control active' : 'cockpit-control'} onClick={() => { setSpeakReplies(value => { if (value) window.speechSynthesis?.cancel(); return !value; }); }}><Volume2 size={16}/>{speakReplies ? 'Voice replies on' : 'Voice replies off'}</button>
               </div>
               {voiceNotice && <p className="voice-notice" role="status" aria-live="polite">{voiceNotice}</p>}
               {active === 'Voice centre' && <div className="jarvis-voice-settings">
                 <div className="jarvis-voice-heading"><div><b>JARVIS voice profile</b><small>British Executive · calm, measured delivery</small></div><span className="voice-profile-chip">LOCAL / FREE</span></div>
+                <label className="voice-setting-label">Speech recognition mode</label>
+                <select className="voice-setting-select" value={speechInputMode} disabled={offlineLoading || offlineListening} onChange={event => setSpeechInputMode(event.target.value as 'browser' | 'offline')}>
+                  <option value="browser">Browser speech recognition</option>
+                  <option value="offline">Moonshine · on-device offline</option>
+                </select>
+                {speechInputMode === 'offline' && <div className="offline-voice-status">
+                  <div><b>{offlineStatus}</b><span>{offlineProgress}%</span></div>
+                  <div className="offline-voice-track"><span style={{ width: offlineProgress + '%' }}/></div>
+                  <small>English Tiny Streaming · 34M parameters. The first use downloads the model; it is cached by your browser for later offline use. Microphone audio is processed on this device.</small>
+                </div>}
                 <label className="voice-setting-label">Speech voice</label>
                 <select className="voice-setting-select" value={selectedSpeechVoice} onChange={event => setSelectedSpeechVoice(event.target.value)}>
                   <option value="">System default · en-GB preferred</option>
