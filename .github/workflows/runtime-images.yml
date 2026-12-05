@@ -1,0 +1,57 @@
+name: Curated runtime images
+
+on:
+  workflow_dispatch:
+    inputs:
+      python_image:
+        description: Python OCI image pinned by @sha256 digest
+        required: true
+        type: string
+      node_image:
+        description: Node OCI image pinned by @sha256 digest
+        required: true
+        type: string
+      rust_image:
+        description: Rust OCI image pinned by @sha256 digest
+        required: true
+        type: string
+      go_image:
+        description: Go OCI image pinned by @sha256 digest
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+      - name: Build digest-pinned runtime rootfs images
+        env:
+          TOMOS_RUNTIME_BUILDER_ID: ${{ github.workflow_ref }}
+          TOMOS_RUNTIME_IMAGE_PYTHON: ${{ inputs.python_image }}
+          TOMOS_RUNTIME_IMAGE_NODE: ${{ inputs.node_image }}
+          TOMOS_RUNTIME_IMAGE_RUST: ${{ inputs.rust_image }}
+          TOMOS_RUNTIME_IMAGE_GO: ${{ inputs.go_image }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: bash scripts/build-runtime-images.sh
+      - name: Attest runtime package provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/runtime-images.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tomos-curated-runtime-images
+          path: dist/runtime-images.tar.gz
+          if-no-files-found: error
+          retention-days: 30
