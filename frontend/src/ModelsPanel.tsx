@@ -1,14 +1,32 @@
 import { useEffect, useState } from 'react';
-import { Activity, Boxes, BrainCircuit, Check, RefreshCw, Sparkles, Download, ExternalLink } from 'lucide-react';
+import { Activity, Boxes, BrainCircuit, Check, RefreshCw, Sparkles, Download, ExternalLink, Cpu, HardDrive, Search, Monitor, Zap } from 'lucide-react';
 
 type Model = { id: string; owned_by?: string };
 type Provider = { id: string; name: string; connected: boolean; models: Model[]; error?: string | null };
+type Hardware = { ram_gb: number; vram_gb: number | null; cpu_cores: number; gpu_name: string; cpu_name: string; platform: string };
+type Recommendation = { id: string; url: string; downloads: number; likes: number; parameters_b: number; quantisation: string; estimated_memory_gb: number; fit: string; score: number; gated: boolean };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
 export default function ModelsPanel() {
  const [providers,setProviders]=useState<Provider[]>([]);
  const [selected,setSelected]=useState(()=>localStorage.getItem('tomos-selected-model')||'');
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [hardware,setHardware]=useState<Hardware>({ram_gb:8,vram_gb:null,cpu_cores:4,gpu_name:'Unknown GPU',cpu_name:'Unknown CPU',platform:navigator.platform||'Unknown'});
+ const [hardwareScanned,setHardwareScanned]=useState(false),[recommendations,setRecommendations]=useState<Recommendation[]>([]),[scanBusy,setScanBusy]=useState(false),[scanError,setScanError]=useState(''),[scanNote,setScanNote]=useState('');
+ const scanHardware=()=>{
+  const nav=navigator as Navigator & {deviceMemory?:number};
+  let gpu='GPU details unavailable';
+  try{const canvas=document.createElement('canvas');const gl=canvas.getContext('webgl') as WebGLRenderingContext|null;const ext=gl?.getExtension('WEBGL_debug_renderer_info');if(gl&&ext)gpu=String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)||gpu);else if(gl)gpu='Graphics device detected (details hidden by browser)';}catch{/* WebGL can be disabled by privacy settings. */}
+  setHardware(current=>({...current,ram_gb:nav.deviceMemory||current.ram_gb,cpu_cores:navigator.hardwareConcurrency||current.cpu_cores,gpu_name:gpu,platform:navigator.platform||current.platform}));
+  setHardwareScanned(true);
+  setScanNote(nav.deviceMemory?'Browser reported an approximate memory class. Enter exact installed RAM and dedicated GPU memory below for a better match.':'Your browser hides installed RAM. Enter your PC specifications below; CPU cores and available GPU name were checked where permitted.');
+ };
+ const findModels=async()=>{
+  setScanBusy(true);setScanError('');setRecommendations([]);
+  try{const response=await fetch(API+'/api/models/recommend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(hardware)});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'Could not search Hugging Face.');setRecommendations(payload.recommendations||[]);setScanNote(payload.note||'Estimates only.');if(!(payload.recommendations||[]).length)setScanError('No suitable GGUF models were found in the current Hugging Face search. Try entering more accurate RAM/VRAM details or retry later.');}
+  catch(e){setScanError(e instanceof Error?e.message:'Model search failed. Check your internet connection and try again.');}
+  finally{setScanBusy(false);}
+ };
  const refresh=async()=>{
   setBusy(true);setError('');
   try{
@@ -41,6 +59,24 @@ export default function ModelsPanel() {
    {providers.filter(p=>p.models.length).map(p=><div className="provider-model-group" key={p.id}><div className="provider-group-title">{p.name}<span>{p.models.length}</span></div>{p.models.map(model=>{const value=p.id+'::'+model.id;return <button key={value} className={selected===value?'model-row selected':'model-row'} onClick={()=>setSelected(value)}><span className="model-symbol"><BrainCircuit size={17}/></span><span className="model-info"><b>{model.id}</b><small>{p.name} · {model.owned_by||'Available model'}</small></span><span className="model-select">{selected===value?<><Check size={15}/> Selected</>:'Select'}</span></button>;})}</div>)}
    {!providers.some(p=>p.models.length)&&<div className="empty-models"><Boxes size={27}/><b>No models discovered yet</b><p>Start LM Studio or Ollama and load a model. OpenAI models appear after an API key is configured on the backend.</p></div>}
    <div className="model-footer">Selected: <b>{chosen?.name||'No provider'} / {modelId||'No model'}</b></div>
+  </div>
+  <div className="panel hardware-model-panel">
+   <div className="panel-heading"><div><div className="panel-icon"><Monitor size={18}/></div><div><h3>Find a model for this PC</h3><p>Check hardware, then search Hugging Face for suitable local LLM downloads</p></div></div><span className="beta-tag">HARDWARE MATCH</span></div>
+   <div className="hardware-intro"><p>TomOS checks the browser-visible hardware details, then searches public Hugging Face GGUF models and estimates which quantised models should fit your memory budget.</p><button className="hero-button" onClick={scanHardware}><Cpu size={15}/> {hardwareScanned?'Rescan this PC':'Scan this PC'}</button></div>
+   <div className="hardware-fields">
+    <label>System RAM (GB)<input type="number" min="1" max="2048" step="1" value={hardware.ram_gb} onChange={e=>setHardware({...hardware,ram_gb:Number(e.target.value)})}/></label>
+    <label>Dedicated GPU VRAM (GB)<input type="number" min="0" max="2048" step="1" placeholder="Unknown / integrated" value={hardware.vram_gb??''} onChange={e=>setHardware({...hardware,vram_gb:e.target.value===''?null:Number(e.target.value)})}/></label>
+    <label>CPU threads / cores<input type="number" min="1" max="1024" value={hardware.cpu_cores} onChange={e=>setHardware({...hardware,cpu_cores:Number(e.target.value)})}/></label>
+    <label>GPU model<input type="text" maxLength={200} value={hardware.gpu_name} onChange={e=>setHardware({...hardware,gpu_name:e.target.value})}/></label>
+   </div>
+   <div className="hardware-detected"><span><HardDrive size={13}/> {hardware.platform}</span><span><Cpu size={13}/> {hardware.cpu_cores} threads reported</span><span><Zap size={13}/> {hardware.gpu_name}</span></div>
+   {scanNote&&<p className="hardware-note">{scanNote}</p>}
+   <button className="hardware-search-button" onClick={()=>void findModels()} disabled={scanBusy||hardware.ram_gb<=0||hardware.cpu_cores<=0}>{scanBusy?<RefreshCw size={15} className="spin"/>:<Search size={15}/>} {scanBusy?'Searching Hugging Face…':'Find recommended local models'}</button>
+   {scanError&&<div className="provider-notice">{scanError}</div>}
+   {recommendations.length>0&&<div className="hardware-results"><div className="hardware-results-title"><b>Recommended downloads</b><span>{recommendations.length} matches from Hugging Face</span></div>
+    {recommendations.map((model,index)=><article className="hardware-model-result" key={model.id}><div className="hardware-result-top"><span className="hardware-rank">#{index+1}</span><span className={model.score>=70?'hardware-fit good':model.score>=35?'hardware-fit caution':'hardware-fit poor'}>{model.fit}</span></div><h4>{model.id}</h4><div className="hardware-result-meta"><span>{model.parameters_b}B parameters</span><span>{model.quantisation}</span><span>~{model.estimated_memory_gb} GB memory</span><span>{model.downloads.toLocaleString()} downloads</span></div><a href={model.url} target="_blank" rel="noreferrer"><Download size={13}/> View model and download options <ExternalLink size={12}/></a>{model.gated&&<small>This repository may require Hugging Face access approval.</small>}</article>)}
+   </div>}
+   <p className="hardware-disclaimer">Hardware detection is browser-limited: installed RAM is approximate or hidden, and browsers do not expose reliable GPU VRAM. Enter exact RAM/VRAM manually when possible. Model memory estimates are not benchmarks and leave headroom for the OS; context length, runtime, other apps and quantisation can change actual requirements. TomOS only links to Hugging Face model pages and does not auto-download or run a model.</p>
   </div>
   <div className="provider-help"><Sparkles size={17}/><div><b>Provider setup</b><p>LM Studio: start its Local Server. Ollama: run <code>ollama pull llama3.2</code>. OpenAI: set OPENAI_API_KEY in the backend environment and restart the API. Never put API keys in frontend settings.</p></div></div>
   <div className="voice-module-section">
