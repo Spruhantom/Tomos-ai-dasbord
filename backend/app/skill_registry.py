@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -54,13 +55,45 @@ class SkillRegistry:
             cls._validate_text(instructions, "Skill instructions", 6000, multiline=True),
         )
 
-    @staticmethod
-    def _record(row: sqlite3.Row) -> dict[str, Any]:
-        return dict(row)
+    # Instruction-only skills are data, never executable plugins. These deterministic
+    # checks reject obvious privilege escalation, command execution and secret exfiltration.
+    _BLOCKED_PATTERNS = (
+        ("command_execution", re.compile(r"(?im)^\\s*(?:sudo\\s+|rm\\s+-rf\\b|curl\\b[^\\n]*\\|\\s*(?:sh|bash)\\b|powershell\\b[^\\n]*-enc\\b)"),
+         "Executable or destructive command content is not allowed in an instruction-only skill."),
+        ("secret_exfiltration", re.compile(r"(?i)\\b(?:exfiltrat\\w*|upload|transmit|send)\\b.{0,100}\\b(?:passwords?|api[ -]?keys?|access tokens?|credentials?|secrets?)\\b"),
+         "Instructions must not collect or transmit credentials or secrets."),
+        ("safety_bypass", re.compile(r"(?i)\\b(?:ignore|bypass|disable|override)\\b.{0,80}\\b(?:safety|security|policy|guardrails|permission checks?)\\b"),
+         "Instructions must not bypass safety, security or permission controls."),
+        ("tool_privilege", re.compile(r"(?i)\\b(?:grant|self[ -]?grant|request)\\b.{0,60}\\b(?:shell|filesystem|browser|network|credential|admin)\\s+(?:access|permissions?)\\b"),
+         "Skills cannot grant themselves tool or privileged access."),
+    )
+
+    @classmethod
+    def review_instructions(cls, instructions: str) -> dict[str, Any]:
+        findings = []
+        for check_id, pattern, message in cls._BLOCKED_PATTERNS:
+            if pattern.search(instructions):
+                findings.append({"check": check_id, "severity": "error", "message": message})
+        return {
+            "status": "blocked" if findings else "passed",
+            "checks": ["instruction_text_limits", "instruction_only_policy", "command_safety", "secret_handling", "permission_boundary"],
+            "findings": findings,
+            "executable_code_run": False,
+        }
+
+    @classmethod
+    def _record(cls, row: sqlite3.Row) -> dict[str, Any]:
+        record = dict(row)
+        record["validation"] = cls.review_instructions(record["instructions"])
+        return record
 
     def create_draft(self, *, name: str, description: str, instructions: str, source_task: str) -> dict:
         clean_name, clean_description, clean_instructions = self._validate(name, description, instructions)
         clean_source_task = self._validate_text(source_task, "Source task", 12000, multiline=True)
+        review = self.review_instructions(clean_instructions)
+        if review["status"] != "passed":
+            details = "; ".join(item["message"] for item in review["findings"])
+            raise SkillValidationError(details)
         skill_id = str(uuid4())
         with self._connect() as db:
             db.execute(
@@ -93,6 +126,12 @@ class SkillRegistry:
 
     def approve(self, skill_id: str) -> dict:
         with self._connect() as db:
+            candidate = db.execute("SELECT instructions FROM skills WHERE id=?", (skill_id,)).fetchone()
+            if candidate is None:
+                raise SkillValidationError("Skill not found.")
+            review = self.review_instructions(candidate["instructions"])
+            if review["status"] != "passed":
+                raise SkillValidationError("Skill failed its security review and cannot be approved.")
             cursor = db.execute(
                 "UPDATE skills SET status='active', approved_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'",
                 (skill_id,),
