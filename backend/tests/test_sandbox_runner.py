@@ -198,3 +198,17 @@ def test_cgroup_cleanup_failure_is_reported(tmp_path):
     (job / "still-running").write_text("process", encoding="ascii")
     with pytest.raises(SandboxUnavailable, match="remove the per-run cgroup"):
         SandboxRunner._remove_cgroup(job)
+
+
+def test_required_seccomp_blocks_readiness_when_library_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_SANDBOX_ENABLED", "1")
+    monkeypatch.setenv("TOMOS_SECCOMP_ENABLED", "1")
+    monkeypatch.setenv("TOMOS_SECCOMP_REQUIRED", "1")
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    monkeypatch.setattr(runner, "_probe_runtime", lambda: True)
+    monkeypatch.setattr("app.sandbox_runner.ctypes.util.find_library", lambda name: None)
+    status = runner.status()
+    assert status["ready"] is False
+    assert status["seccomp"]["required"] is True
+    assert "Seccomp is required" in status["reason"]
