@@ -123,7 +123,13 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     }catch(e){setNotice(e instanceof Error?e.message:'Could not retry job.');}
   };
   useEffect(()=>{
-    if(!job||['succeeded','failed','cancelled','interrupted'].includes(job.status))return;
+    if(!job)return;
+    if(['succeeded','failed','cancelled','interrupted'].includes(job.status)){
+      setOutput([job.stdout,job.stderr,job.error].filter(Boolean).join('\\n'));
+      void request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10')
+        .then(history=>setJobHistory(history.jobs||[])).catch(()=>{});
+      return;
+    }
     let active=true;
     const timer=window.setInterval(async()=>{
       try{
