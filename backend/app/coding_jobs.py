@@ -6,14 +6,15 @@ import sqlite3
 import threading
 import time
 import uuid
+from app.source_snapshot import create_source_snapshot
 from pathlib import Path
 
 
 MAX_ACTIVE_JOBS = 2
 
 COMMANDS = {
-    "pytest": (["pytest", "-q"], "python"),
-    "python -m pytest": (["python", "-m", "pytest", "-q"], "python"),
+    "pytest": (["pytest", "-q", "-p", "no:cacheprovider"], "python"),
+    "python -m pytest": (["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"], "python"),
     "npm run build": (["npm", "run", "build"], "node"),
     "npm test": (["npm", "test", "--", "--run"], "node"),
     "cargo test": (["cargo", "test"], "rust"),
@@ -40,9 +41,12 @@ class CodingJobManager:
                     command TEXT NOT NULL, status TEXT NOT NULL, progress TEXT NOT NULL,
                     created_at REAL NOT NULL, started_at REAL, updated_at REAL NOT NULL,
                     finished_at REAL, stdout TEXT NOT NULL DEFAULT '', stderr TEXT NOT NULL DEFAULT '',
-                    error TEXT
+                    error TEXT, output_dir TEXT
                 )
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(coding_jobs)").fetchall()}
+            if "output_dir" not in columns:
+                db.execute("ALTER TABLE coding_jobs ADD COLUMN output_dir TEXT")
             db.execute("""
                 UPDATE coding_jobs SET status='interrupted',
                 progress='Backend restarted before this task completed.',
@@ -75,6 +79,8 @@ class CodingJobManager:
         command, runtime_name = COMMANDS[check_name]
         runtime = runtime_name if self.workspace.sandbox._runtime_root is not None else None
         job_id = str(uuid.uuid4())
+        artifacts = self.database.parent / "coding-job-artifacts" / job_id
+        snapshot, output_dir = create_source_snapshot(root, artifacts / "source", artifacts / "output")
         now = time.time()
         with self._connect() as db:
             # Serialize admission across backend workers/processes. This prevents
@@ -90,12 +96,12 @@ class CodingJobManager:
             if active_total >= MAX_ACTIVE_JOBS:
                 raise ValueError(f"TomOS allows at most {MAX_ACTIVE_JOBS} active coding checks at once.")
             db.execute(
-                "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now),
+                "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at,output_dir) VALUES(?,?,?,?,?,?,?,?,?)",
+                (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now, str(output_dir)),
             )
         cancel_event = threading.Event()
         thread = threading.Thread(
-            target=self._execute, args=(job_id, command, root, runtime, cancel_event),
+            target=self._execute, args=(job_id, command, snapshot, output_dir, runtime, cancel_event),
             name=f"tomos-coding-{job_id[:8]}", daemon=True,
         )
         with self._lock:
@@ -104,7 +110,7 @@ class CodingJobManager:
         thread.start()
         return self.get(job_id)
 
-    def _execute(self, job_id, command, root: Path, runtime, cancel_event):
+    def _execute(self, job_id, command, snapshot: Path, output_dir: Path, runtime, cancel_event):
         if cancel_event.is_set():
             self._update(job_id, status="cancelled", progress="Cancelled before sandbox launch.", finished_at=time.time())
             with self._lock:
@@ -114,7 +120,7 @@ class CodingJobManager:
         self._update(job_id, status="running", progress="Starting isolated sandbox execution.", started_at=time.time())
         try:
             result = self.workspace.sandbox.run(
-                command, root, timeout=300, runtime=runtime, cancel_event=cancel_event,
+                command, snapshot, timeout=300, runtime=runtime, cancel_event=cancel_event,\n                source_read_only=True, output_dir=output_dir,
                 progress_callback=lambda elapsed: self._update(
                     job_id, progress=f"Running inside sandbox · {int(elapsed)} seconds elapsed."
                 ),
