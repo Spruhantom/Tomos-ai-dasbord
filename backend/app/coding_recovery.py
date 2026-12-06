@@ -88,7 +88,7 @@ class CodingRecoveryStore:
 
     def plan_for_apply(self, recovery_id: str) -> dict:
         item = self.get(recovery_id)
-        if item["status"] not in {"proposed", "failed_review"} or not item["plan"]:
+        if item["status"] != "proposed" or not item["plan"]:
             raise ValueError("Generate and review a recovery patch before applying it.")
         return item["plan"]
 
