@@ -75,7 +75,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     const sessionData=await request('/api/coding/workspaces/'+workspaceId+'/sessions?limit=20');
     setSessions(sessionData.sessions||[]);
     const runData=await request('/api/coding/workspaces/'+workspaceId+'/agent-runs?limit=10');
-    const activeRun=(runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||null;
+    const activeRun=(runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||(runData.runs||[])[0]||null;
     setAgentRun(activeRun);
     if(activeRun){
       const toolData=await request('/api/coding/agent-runs/'+activeRun.id+'/tool-requests/latest');
@@ -367,7 +367,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
               <p>Ask to run an allowlisted test or build. Nothing executes until you approve the exact check.</p>
               <textarea value={toolRationale} onChange={e=>setToolRationale(e.target.value)} aria-label="Reason for sandbox check" placeholder="Why should this check run?"/>
               <div className="coding-agent-actions">
-                <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
+                <button className="coding-secondary" disabled={busy||!['ready','completed'].includes(agentRun.status)||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
                 <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
               </div>
               {toolRequest&&<div className="coding-agent-tool-status">
