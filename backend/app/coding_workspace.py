@@ -245,19 +245,28 @@ class CodingWorkspace:
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
             raise CodingError("Model returned an invalid coding plan: " + str(exc)) from exc
 
-    def apply_plan(self, plan_id, approved):
+    def apply_plan(self, plan_id, approved, approved_paths=None):
         import json
         if not approved:
             raise CodingError("Explicit approval is required before applying generated code.")
         plan = self.plans.get(plan_id)
         if not plan:
             raise CodingError("Coding plan expired or was not found.")
+        available = {edit["path"] for edit in plan["edits"]}
+        selected = available if approved_paths is None else set(approved_paths)
+        if not selected:
+            raise CodingError("Select at least one file for approval.")
+        if not selected.issubset(available):
+            raise CodingError("Approval includes a file that is not part of this plan.")
         _, root = self._get(plan["workspace_id"])
         backup_id = str(uuid.uuid4())
         backup = self.backups / backup_id
         backup.mkdir()
         manifest = []
+        applied = []
         for edit in plan["edits"]:
+            if edit["path"] not in selected:
+                continue
             target = self._path(root, edit["path"])
             existed = target.exists()
             if existed:
@@ -269,9 +278,14 @@ class CodingWorkspace:
             temporary = target.with_suffix(target.suffix + ".tomos-tmp")
             temporary.write_text(edit["content"], encoding="utf-8")
             temporary.replace(target)
+            applied.append(edit["path"])
         (backup / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        self.plans.pop(plan_id, None)
-        return {"applied": True, "backup_id": backup_id, "paths": [x["path"] for x in manifest]}
+        plan["edits"] = [edit for edit in plan["edits"] if edit["path"] not in selected]
+        remaining = [edit["path"] for edit in plan["edits"]]
+        if not remaining:
+            self.plans.pop(plan_id, None)
+        return {"applied": True, "backup_id": backup_id, "paths": applied,
+                "remaining_paths": remaining, "plan_completed": not remaining}
 
     def rollback(self, wid, backup_id, approved):
         import json
