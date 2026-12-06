@@ -9,6 +9,8 @@ WITH_PIPER=1
 OPEN_APP=1
 CHECK_ONLY=0
 UPGRADE_ONLY=0
+ENABLE_SANDBOX=0
+SANDBOX_ENV=""
 
 log(){ printf '[TomOS] %s\n' "$*"; }
 warn(){ printf '[TomOS] WARNING: %s\n' "$*" >&2; }
@@ -28,7 +30,8 @@ for arg in "$@"; do
     --no-launch) OPEN_APP=0 ;;
     --check) CHECK_ONLY=1 ;;
     --upgrade-only) UPGRADE_ONLY=1 ;;
-    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check] [--upgrade-only]"; exit 0 ;;
+    --enable-sandbox) ENABLE_SANDBOX=1 ;;
+    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check] [--upgrade-only] [--enable-sandbox]"; exit 0 ;;
     *) fail "Unknown option: $arg" ;;
   esac
 done
@@ -42,6 +45,7 @@ command -v curl >/dev/null 2>&1 || fail "curl is required."
 if [[ "$UPGRADE_ONLY" -eq 1 ]]; then
   [[ "$CHECK_ONLY" -eq 0 ]] || fail "Use either --check or --upgrade-only, not both."
   command -v git >/dev/null 2>&1 || fail "git is required to test an upgrade."
+  [[ "$ENABLE_SANDBOX" -eq 0 ]] || fail "--enable-sandbox requires a normal install run; rerun without --upgrade-only."
   fast_forward_checkout
   log "Fast-forward upgrade completed."
   exit 0
@@ -73,9 +77,50 @@ python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)
 NODE_MAJOR="$(node --version | sed 's/^v//' | cut -d. -f1)"
 [[ "$NODE_MAJOR" -ge 18 ]] || fail "Node.js 18 or newer is required."
 
+seccomp_available(){
+  if command -v ldconfig >/dev/null 2>&1; then
+    ldconfig -p 2>/dev/null | grep -q 'libseccomp\.so'
+  else
+    [[ -e /usr/lib/libseccomp.so.2 || -e /usr/lib64/libseccomp.so.2 || -e /lib/x86_64-linux-gnu/libseccomp.so.2 ]]
+  fi
+}
+sandbox_runtime_ready(){
+  command -v bwrap >/dev/null 2>&1 && seccomp_available
+}
+
 if [[ "$CHECK_ONLY" -eq 1 ]]; then
   log "Linux prerequisite check passed: $ID · Python $(python3 --version 2>&1) · Node.js $(node --version) · npm $(npm --version)"
+  if [[ "$ENABLE_SANDBOX" -eq 1 ]]; then
+    sandbox_runtime_ready || fail "Sandbox preflight failed: install bubblewrap and libseccomp, or rerun a normal install with --enable-sandbox."
+    log "Sandbox prerequisites found (bubblewrap + libseccomp). Namespace availability is checked by the backend."
+  fi
   exit 0
+fi
+
+if [[ "$ENABLE_SANDBOX" -eq 1 ]] && ! sandbox_runtime_ready; then
+  command -v sudo >/dev/null 2>&1 || fail "sudo is required to install bubblewrap and libseccomp."
+  log "Installing optional Linux sandbox prerequisites."
+  case "$ID" in
+    ubuntu|debian|linuxmint|pop|neon|elementary)
+      sudo apt-get update
+      sudo apt-get install -y bubblewrap libseccomp2
+      ;;
+    fedora|rhel|centos|rocky|almalinux)
+      sudo dnf install -y bubblewrap libseccomp
+      ;;
+    arch|manjaro|endeavouros|garuda)
+      sudo pacman -S --needed --noconfirm bubblewrap libseccomp
+      ;;
+    *) fail "Unsupported distro for sandbox prerequisites: $ID." ;;
+  esac
+fi
+if [[ "$ENABLE_SANDBOX" -eq 1 ]]; then
+  sandbox_runtime_ready || fail "bubblewrap or libseccomp is still unavailable; sandbox setup cannot continue."
+  SANDBOX_ENV="Environment=TOMOS_SANDBOX_ENABLED=1
+Environment=TOMOS_SECCOMP_ENABLED=1
+Environment=TOMOS_SECCOMP_REQUIRED=1"
+  log "Sandbox enabled for the TomOS backend (bubblewrap + required libseccomp)."
+  log "The backend still probes user-namespace support; checks fail closed if the host cannot provide it."
 fi
 
 mkdir -p "$HOME/.local/opt" "$DATA_DIR"
@@ -117,6 +162,7 @@ After=network.target
 Type=simple
 WorkingDirectory=$APP_DIR/backend
 Environment=TOMOS_DATA_DIR=$DATA_DIR
+$SANDBOX_ENV
 Environment=TOMOS_PIPER_BIN=$APP_DIR/backend/.venv/bin/piper
 Environment=PATH=$APP_DIR/backend/.venv/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
