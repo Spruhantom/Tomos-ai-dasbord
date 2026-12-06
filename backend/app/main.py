@@ -1312,8 +1312,14 @@ async def coding_agent_propose_recovery(run_id: str) -> dict:
 async def coding_agent_apply_recovery(recovery_id: str, request: CodingApplyRequest) -> dict:
     recovery = _coding_job_call(lambda: _coding_recoveries.get(recovery_id))
     plan = _coding_recoveries.plan_for_apply(recovery_id)
+    if not request.approved:
+        raise HTTPException(status_code=409, detail="Explicit approval is required before applying the recovery patch.")
+    approved_paths = set(request.approved_paths or [])
+    expected_paths = {edit["path"] for edit in plan["edits"]}
+    if not expected_paths or approved_paths != expected_paths:
+        raise HTTPException(status_code=422, detail="Review and approve every file in the recovery patch together; partial recovery application is not supported.")
     _coding.plans[plan["id"]] = plan
-    result = _coding_call(lambda: _coding.apply_plan(plan["id"], request.approved, request.approved_paths))
+    result = _coding_call(lambda: _coding.apply_plan(plan["id"], request.approved, sorted(approved_paths)))
     if result.get("plan_completed"):
         recovery = _coding_job_call(lambda: _coding_recoveries.mark_applied(
             recovery_id, result["backup_id"], result["plan_completed"],
