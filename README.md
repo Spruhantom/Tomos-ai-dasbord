@@ -38,7 +38,9 @@ Open [http://127.0.0.1:4173](http://127.0.0.1:4173) after installation.
 Options:
 
 - Install without Piper: append `--no-piper` after `bash -s --`.
-- Install without automatically launching the dashboard: append `--no-launch` after `bash -s --`.\n- Check prerequisites without changing the system: append `--check` after `bash -s --`.\n- Update an existing clean checkout and exit: append `--upgrade-only` after `bash -s --`.
+- Install without automatically launching the dashboard: append `--no-launch` after `bash -s --`.
+- Check prerequisites without changing the system: append `--check` after `bash -s --`.
+- Update an existing clean checkout and exit: append `--upgrade-only` after `bash -s --`.
 
 Python 3.11+, Node.js 18+, npm, Git and a systemd user session are required for automatic service management. The application binds to localhost and is not exposed to the network by default. The installer uses `sudo` only when system prerequisites need installing.
 
