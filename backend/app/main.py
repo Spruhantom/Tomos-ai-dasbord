@@ -1282,6 +1282,8 @@ async def coding_agent_propose_recovery(run_id: str) -> dict:
     recovery = _coding_recoveries.latest(run_id)
     if not recovery or recovery["status"] not in {"failed_review", "proposed"}:
         recovery = _coding_job_call(lambda: _coding_recoveries.create(run, source, job))
+    elif recovery["status"] == "proposed" and recovery.get("plan"):
+        raise HTTPException(status_code=409, detail="A recovery patch is already waiting for review.")
     if recovery["attempt_count"] >= recovery["max_attempts"]:
         raise HTTPException(status_code=409, detail="Recovery retry limit reached; user review is required.")
     evidence = source.get("inspection") or {}
