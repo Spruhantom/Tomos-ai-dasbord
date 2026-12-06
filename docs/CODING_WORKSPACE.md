@@ -59,12 +59,11 @@ REA (Reverse Engineer Anything) is currently **disabled** in the Coding Workspac
 - Specialist handoffs are available for research, architecture and QA/security review. Approved checks now run as cancellable background jobs with live status/progress, SSE updates and persistent SQLite history; interrupted jobs are not automatically resumed after a restart.
 - The sandbox is an initial Linux containment layer, not a formally verified security boundary. It includes an optional libseccomp deny-list and optional delegated cgroup v2 quotas. Full rootfs profiles are supported, but curated image creation, provenance and signing still need a maintained pipeline. `RLIMIT_NPROC` is a per-UID limit and is not a strong per-job process quota.
 - File browsing is intentionally bounded and excludes common dependency/build directories.
-- The current UI presents complete-file proposals with per-file approval; per-hunk diff approval and conflict-aware rollback are still planned. Autonomous runs do not execute arbitrary commands or commit, push, open pull requests or merge on their own.
+- The current UI presents complete-file proposals with per-file approval; per-hunk diff approval and conflict-aware rollback are still planned. Autonomous runs do not execute arbitrary commands or commit, push, open pull requests or merge changes on their own.
 - Rollback restores the files changed by the selected plan; it does not reverse unrelated user edits, commits or external side effects.
 - Private-repository access depends on a correctly scoped backend GitHub token.
 - The sandbox is opt-in and remains disabled by default. Do not enable it on shared or untrusted hosts without reviewing bubblewrap and user-namespace configuration.
 - Generated skills cannot execute code; the sandbox currently serves only explicitly approved coding checks.
-
 
 ## Supervised failure recovery
 
@@ -77,3 +76,13 @@ The Coding Workspace can turn an inspected failed or interrupted sandbox check i
 5. Inspect the new result. A passing check completes the recovery. A failure returns the cycle to manual review and allows another focused patch.
 
 Recovery state and patch content are stored in the coding-agent SQLite database so pending reviews can be restored after a backend restart. Each recovery cycle is capped at three approved verification attempts. On the third failed attempt the cycle stops and requires manual review; it never loops or retries automatically. A rejected test request does not consume an attempt. Recovery does not create commits, push branches, open pull requests or merge changes.
+
+### Recovery validation
+
+CI now exercises the recovery guardrails in separate disposable test workspaces:
+
+- A deterministic red/green regression check runs through real bubblewrap/seccomp: the initial deliberately failing check is captured as a failure, a reviewed fixture change is applied, and the same check passes.
+- Store tests verify that rejected verification approvals do not consume attempts, duplicate starts cannot increment the counter twice, incomplete patch approval is blocked, and the three-attempt ceiling is enforced.
+- A workspace-level rollback test verifies that applying a patch changes only its selected file and that restoring its backup requires explicit approval and returns the original file contents.
+
+The live bubblewrap test is opt-in at the fixture level and skips when the CI host does not permit the required unprivileged namespace/seccomp facilities; the mocked/state-machine tests still run independently.
