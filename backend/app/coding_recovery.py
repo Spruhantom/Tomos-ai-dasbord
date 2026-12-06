@@ -75,7 +75,7 @@ class CodingRecoveryStore:
         return self.get(recovery_id)
 
     def save_plan(self, recovery_id: str, plan: dict) -> dict:
-        safe_plan = {key: plan[key] for key in ("id", "summary", "steps", "edits")}
+        safe_plan = dict(plan)
         with self._connect() as db:
             row = db.execute("SELECT status,attempt_count,max_attempts FROM coding_recoveries WHERE id=?", (recovery_id,)).fetchone()
             if row is None:
