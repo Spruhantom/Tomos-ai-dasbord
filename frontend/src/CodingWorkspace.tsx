@@ -12,7 +12,8 @@ type CodingSession = { id: string; title: string; status: string; updated_at: nu
 type AgentRun = { id: string; summary: string; steps: string[]; current_step: number; completed_steps: number; total_steps: number; status: string; current_plan_id: string | null; next_step: string | null };
 type AgentToolRequest = { id: string; check_name: string; rationale: string; status: string; job_id: string | null; inspection: { summary: string; findings: string[]; suggested_changes: string[]; next_action: string } | null; job?: CodingJob };
 type CodingJob = { id: string; attempt?: number; retry_of?: string | null; failure_code?: string | null; retryable?: number; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
-type Specialist = { role: string; result: string };\ntype Recovery = { id: string; status: string; attempt_count: number; max_attempts: number; plan: Plan | null; backup_id: string | null; last_inspection: { summary: string } | null };
+type Specialist = { role: string; result: string };
+type Recovery = { id: string; status: string; attempt_count: number; max_attempts: number; plan: Plan | null; backup_id: string | null; last_inspection: { summary: string } | null };
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(API + path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
   const payload = await response.json().catch(() => ({}));
@@ -39,7 +40,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [sessionId,setSessionId]=useState('');
   const [agentRun,setAgentRun]=useState<AgentRun|null>(null);
   const [toolRequest,setToolRequest]=useState<AgentToolRequest|null>(null);
-  const [toolInspection,setToolInspection]=useState<AgentToolRequest['inspection']>(null);\n  const [recovery,setRecovery]=useState<Recovery|null>(null);
+  const [toolInspection,setToolInspection]=useState<AgentToolRequest['inspection']>(null);
+  const [recovery,setRecovery]=useState<Recovery|null>(null);
   const [toolRationale,setToolRationale]=useState('Verify the current implementation before proceeding.');
   const [approvedPaths,setApprovedPaths]=useState<string[]>([]);
   const [check,setCheck]=useState('npm run build');
@@ -287,8 +289,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       setOutput([job.stdout,job.stderr,job.error].filter(Boolean).join('\n'));
       void request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10')
         .then(history=>setJobHistory(history.jobs||[])).catch(()=>{});
-      if(agentRun)void request('/api/coding/agent-runs/'+agentRun.id+'/tool-requests/latest')
-        .then(data=>{setToolRequest(data.tool_request||null);setToolInspection(data.tool_request?.inspection||null);}).catch(()=>{});
+      if(agentRun){
+        void request('/api/coding/agent-runs/'+agentRun.id+'/tool-requests/latest')
+          .then(data=>{setToolRequest(data.tool_request||null);setToolInspection(data.tool_request?.inspection||null);}).catch(()=>{});
+        void request('/api/coding/agent-runs/'+agentRun.id+'/recovery')
+          .then(data=>setRecovery(data.recovery||null)).catch(()=>{});
+      }
       return;
     }
     let active=true;
