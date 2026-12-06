@@ -34,10 +34,14 @@ class CodingAgentRunStore:
                     current_step INTEGER NOT NULL DEFAULT 0,
                     status TEXT NOT NULL DEFAULT 'ready',
                     current_plan_id TEXT,
+                    step_applied INTEGER NOT NULL DEFAULT 0,
                     created_at REAL NOT NULL,
                     updated_at REAL NOT NULL
                 )
             """)
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(coding_agent_runs)").fetchall()}
+            if "step_applied" not in columns:
+                db.execute("ALTER TABLE coding_agent_runs ADD COLUMN step_applied INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS idx_agent_runs_workspace ON coding_agent_runs(workspace_id, updated_at DESC)")
         try:
             self.database.chmod(0o600)
@@ -105,10 +109,19 @@ class CodingAgentRunStore:
             if row["status"] == "completed":
                 raise ValueError("This autonomous run is already complete.")
             db.execute(
-                "UPDATE coding_agent_runs SET status='awaiting_approval',current_plan_id=?,updated_at=? WHERE id=?",
+                "UPDATE coding_agent_runs SET status='awaiting_approval',current_plan_id=?,step_applied=0,updated_at=? WHERE id=?",
                 (plan_id, time.time(), run_id),
             )
         return self.get(run_id)
+
+    def mark_applied(self, plan_id: str) -> None:
+        """Record that the matching step plan was fully applied through the guarded API."""
+        with self._connect() as db:
+            db.execute(
+                """UPDATE coding_agent_runs SET step_applied=1,updated_at=?
+                WHERE current_plan_id=? AND status='awaiting_approval'""",
+                (time.time(), plan_id),
+            )
 
     def complete_step(self, run_id: str, plan_id: str, approved: bool) -> dict:
         if not approved:
@@ -117,8 +130,8 @@ class CodingAgentRunStore:
             row = db.execute("SELECT * FROM coding_agent_runs WHERE id=?", (run_id,)).fetchone()
             if row is None:
                 raise ValueError("Autonomous coding run not found.")
-            if row["status"] != "awaiting_approval" or row["current_plan_id"] != plan_id:
-                raise ValueError("The approved plan does not match the active agent step.")
+            if row["status"] != "awaiting_approval" or row["current_plan_id"] != plan_id or not row["step_applied"]:
+                raise ValueError("The active step must be fully applied through the approval endpoint before it can be completed.")
             steps = json.loads(row["steps"])
             next_index = row["current_step"] + 1
             status = "completed" if next_index >= len(steps) else "ready"
