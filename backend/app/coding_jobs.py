@@ -42,7 +42,8 @@ class CodingJobManager:
                     command TEXT NOT NULL, status TEXT NOT NULL, progress TEXT NOT NULL,
                     created_at REAL NOT NULL, started_at REAL, updated_at REAL NOT NULL,
                     finished_at REAL, stdout TEXT NOT NULL DEFAULT '', stderr TEXT NOT NULL DEFAULT '',
-                    error TEXT, output_dir TEXT, attempt INTEGER NOT NULL DEFAULT 1, retry_of TEXT,\n                    failure_code TEXT, retryable INTEGER NOT NULL DEFAULT 0, heartbeat_at REAL
+                    error TEXT, output_dir TEXT, attempt INTEGER NOT NULL DEFAULT 1, retry_of TEXT,
+                    failure_code TEXT, retryable INTEGER NOT NULL DEFAULT 0, heartbeat_at REAL
                 )
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(coding_jobs)").fetchall()}
