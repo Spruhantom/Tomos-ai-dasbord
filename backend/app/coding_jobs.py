@@ -42,17 +42,28 @@ class CodingJobManager:
                     command TEXT NOT NULL, status TEXT NOT NULL, progress TEXT NOT NULL,
                     created_at REAL NOT NULL, started_at REAL, updated_at REAL NOT NULL,
                     finished_at REAL, stdout TEXT NOT NULL DEFAULT '', stderr TEXT NOT NULL DEFAULT '',
-                    error TEXT, output_dir TEXT
+                    error TEXT, output_dir TEXT, attempt INTEGER NOT NULL DEFAULT 1, retry_of TEXT,\n                    failure_code TEXT, retryable INTEGER NOT NULL DEFAULT 0, heartbeat_at REAL
                 )
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(coding_jobs)").fetchall()}
-            if "output_dir" not in columns:
-                db.execute("ALTER TABLE coding_jobs ADD COLUMN output_dir TEXT")
+            migrations = {
+                "output_dir": "TEXT",
+                "attempt": "INTEGER NOT NULL DEFAULT 1",
+                "retry_of": "TEXT",
+                "failure_code": "TEXT",
+                "retryable": "INTEGER NOT NULL DEFAULT 0",
+                "heartbeat_at": "REAL",
+            }
+            for name, definition in migrations.items():
+                if name not in columns:
+                    db.execute(f"ALTER TABLE coding_jobs ADD COLUMN {name} {definition}")
+            now = time.time()
             db.execute("""
                 UPDATE coding_jobs SET status='interrupted',
                 progress='Backend restarted before this task completed.',
+                failure_code='backend_restart', retryable=1,
                 updated_at=?, finished_at=? WHERE status IN ('queued','running','cancelling')
-            """, (time.time(), time.time()))
+            """, (now, now))
         try:
             self.database.chmod(0o600)
         except OSError:
@@ -71,7 +82,7 @@ class CodingJobManager:
         with self._connect() as db:
             db.execute(f"UPDATE coding_jobs SET {assignments} WHERE id=?", (*fields.values(), job_id))
 
-    def start(self, workspace_id: str, check_name: str, approved: bool):
+    def start(self, workspace_id: str, check_name: str, approved: bool, attempt: int = 1, retry_of: str | None = None):
         if not approved:
             raise ValueError("Explicit approval is required before running project commands.")
         if check_name not in COMMANDS:
@@ -98,8 +109,8 @@ class CodingJobManager:
                 if active_total >= MAX_ACTIVE_JOBS:
                     raise ValueError(f"TomOS allows at most {MAX_ACTIVE_JOBS} active coding checks at once.")
                 db.execute(
-                    "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at,output_dir) VALUES(?,?,?,?,?,?,?,?,?)",
-                    (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now, str(output_dir)),
+                    "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at,output_dir,attempt,retry_of,heartbeat_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (job_id, workspace_id, check_name, " ".join(command), "queued", "Waiting for sandbox worker.", now, now, str(output_dir), max(1, attempt), retry_of, now),
                 )
         except Exception:
             remove_source_snapshot(snapshot)
@@ -124,27 +135,46 @@ class CodingJobManager:
                 self._cancel.pop(job_id, None)
                 self._threads.pop(job_id, None)
             return
-        self._update(job_id, status="running", progress="Starting isolated sandbox execution.", started_at=time.time())
+        self._update(job_id, status="running", progress="Starting isolated sandbox execution.", started_at=time.time(),
+                     heartbeat_at=time.time())
         try:
             result = self.workspace.sandbox.run(
                 command, snapshot, timeout=300, runtime=runtime, cancel_event=cancel_event,
                 source_read_only=True, output_dir=output_dir,
                 progress_callback=lambda elapsed: self._update(
-                    job_id, progress=f"Running inside sandbox · {int(elapsed)} seconds elapsed."
+                    job_id, progress=f"Running inside sandbox · {int(elapsed)} seconds elapsed.",
+                    heartbeat_at=time.time()
                 ),
             )
             self._update(job_id, status="succeeded", progress="Check completed successfully.",
-                         stdout=result.stdout[-10000:], stderr=result.stderr[-3000:], finished_at=time.time())
+                         stdout=result.stdout[-10000:], stderr=result.stderr[-3000:], finished_at=time.time(),
+                         heartbeat_at=time.time(), failure_code=None, retryable=0)
         except Exception as exc:
             cancelled = cancel_event.is_set()
+            message = str(exc)[:3000]
+            code = self._failure_code(message, cancelled)
             self._update(job_id, status="cancelled" if cancelled else "failed",
                          progress="Execution cancelled." if cancelled else "Sandbox check failed.",
-                         error=str(exc)[:3000], finished_at=time.time())
+                         error=message, finished_at=time.time(), heartbeat_at=time.time(),
+                         failure_code=code, retryable=0 if cancelled else 1)
         finally:
             remove_source_snapshot(snapshot)
             with self._lock:
                 self._cancel.pop(job_id, None)
                 self._threads.pop(job_id, None)
+
+    @staticmethod
+    def _failure_code(message: str, cancelled: bool = False) -> str:
+        if cancelled:
+            return "cancelled"
+        lowered = message.lower()
+        if "timed out" in lowered or "timeout" in lowered:
+            return "timeout"
+        if "bubblewrap" in lowered or "sandbox runtime" in lowered or "namespace" in lowered:
+            return "sandbox_unavailable"
+        if "runtime" in lowered or "executable" in lowered:
+            return "runtime_unavailable"
+        return "command_failed"
 
     def get(self, job_id: str):
         with self._connect() as db:
@@ -180,4 +210,5 @@ class CodingJobManager:
         previous = self.get(job_id)
         if previous["status"] not in {"failed", "cancelled", "interrupted"}:
             raise ValueError("Only failed, cancelled or interrupted jobs can be retried.")
-        return self.start(previous["workspace_id"], previous["check_name"], approved=True)
+        return self.start(previous["workspace_id"], previous["check_name"], approved=True,
+                          attempt=int(previous.get("attempt") or 1) + 1, retry_of=job_id)
