@@ -7,11 +7,11 @@ A local-first, voice-first AI workspace for Linux desktop and the web. TomOS bri
 ## Features
 
 - **AI chat and model providers:** one chat interface for LM Studio, Ollama, OpenAI-compatible services and the TomOS-managed local llama.cpp runtime, including streaming responses.
-- **Local model library:** discover Hugging Face GGUF models, download selected files with integrity checks when upstream SHA-256 metadata is available, manage the local library and start/stop a local llama.cpp server.
+- **Local model library:** discover Hugging Face GGUF models, download selected files with integrity checks, resume interrupted partial downloads, inspect provider/storage health, manage the local library and start/stop a local llama.cpp server.
 - **Voice Centre:** browser dictation, spoken replies, a configurable British JARVIS-style voice profile, offline Moonshine Tiny Streaming speech recognition in the browser, and optional local Piper text-to-speech. Piper voice downloads use a pinned catalogue and checksum verification.
 - **Workflows and agents:** visual sequential workflows, deterministic conditional branches, live execution traces, persistent agent profiles, specialist-agent handoffs and approved instruction-only skills.
 - **Memory Vault:** local SQLite notes with search, categories, tags, editing and export. AI-generated suggestions require approval; memory retrieval is optional and off by default.
-- **Coding Workspace:** connect GitHub repositories, inspect source, generate plans and proposed edits, approve changes, roll back, run allowlisted checks as cancellable background jobs, view persistent task history, review diffs, create branches and commits, and open pull requests.
+- **Coding Workspace:** connect GitHub repositories, inspect source, generate plans and proposed edits, approve patches per file, restore saved agent-session context, roll back, run allowlisted checks as cancellable background jobs with retry lineage, view persistent task history, review diffs, create branches and commits, and open pull requests.
 - **Sandbox hardening:** Linux bubblewrap isolation, optional cgroup v2 resource quotas, libseccomp syscall deny-list, and admin-provisioned curated executable profiles. Real-host integration tests run in CI when the runner permits user namespaces.
 - **REA integration:** REA execution is currently disabled until its CLI/MCP workflow can be integrated and tested inside the same sandbox.
 
@@ -31,7 +31,7 @@ On Ubuntu/Debian, Fedora/RHEL and Arch-based desktop Linux:
 curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash
 ```
 
-The installer checks prerequisites, clones or safely fast-forwards the repository in `~/.local/opt/tomos-ai-command-centre`, creates an isolated Python environment, installs the backend and Piper runtime, builds the frontend and configures per-user systemd services. It then starts the dashboard locally and requests the checksum-verified British English Piper voice download.
+The installer checks prerequisites (and supports a non-mutating `--check` preflight), clones or safely fast-forwards the repository in `~/.local/opt/tomos-ai-command-centre`, creates an isolated Python environment, installs the backend and Piper runtime, builds the frontend and configures per-user systemd services. It then starts the dashboard locally and requests the checksum-verified British English Piper voice download.
 
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173) after installation.
 

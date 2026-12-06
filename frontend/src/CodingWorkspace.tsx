@@ -7,8 +7,9 @@ type FileEntry = { path: string; name: string; type: string; size: number | null
 type Edit = { path: string; content: string; is_new: boolean };
 type Plan = { id: string; summary: string; steps: string[]; edits: Edit[] };
 type ReaStatus = { available: boolean; execution_enabled?: boolean; node_version: string | null; npx_available: boolean; package: string; license: string; note: string };
-type SandboxStatus = { enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] }; seccomp?: { enabled: boolean; required: boolean; library_detected: boolean }; runtimes?: { configured: boolean; runtimes: { name: string; version: string; executables: string[] }[]; reason: string | null } };
-type CodingJob = { id: string; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
+type SandboxStatus = { diagnostics?: { id: string; status: string; detail: string; action: string | null }[]; enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] }; seccomp?: { enabled: boolean; required: boolean; library_detected: boolean }; runtimes?: { configured: boolean; runtimes: { name: string; version: string; executables: string[] }[]; reason: string | null } };
+type CodingSession = { id: string; title: string; status: string; updated_at: number };
+type CodingJob = { id: string; attempt?: number; retry_of?: string | null; failure_code?: string | null; retryable?: number; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
 type Specialist = { role: string; result: string };
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(API + path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
@@ -32,6 +33,9 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [sandbox,setSandbox]=useState<SandboxStatus|null>(null);
   const [job,setJob]=useState<CodingJob|null>(null);
   const [jobHistory,setJobHistory]=useState<CodingJob[]>([]);
+  const [sessions,setSessions]=useState<CodingSession[]>([]);
+  const [sessionId,setSessionId]=useState('');
+  const [approvedPaths,setApprovedPaths]=useState<string[]>([]);
   const [check,setCheck]=useState('npm run build');
   const [branch,setBranch]=useState('feature/tomos-ai-task');
   const [commitMessage,setCommitMessage]=useState('Implement coding workspace changes');
@@ -60,6 +64,9 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     setJobHistory(history.jobs||[]);
     const activeJob=(history.jobs||[]).find((item:CodingJob)=>['queued','running','cancelling'].includes(item.status));
     if(activeJob)setJob(activeJob);
+    const sessionData=await request('/api/coding/workspaces/'+workspaceId+'/sessions?limit=20');
+    setSessions(sessionData.sessions||[]);
+    setSessionId('');
   };
   useEffect(()=>{void refresh().catch(e=>setNotice(e.message));},[]);
   useEffect(()=>{void refreshFiles().catch(e=>setNotice(e.message));},[workspaceId]);
@@ -79,12 +86,38 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const togglePath=(path:string)=>{
     setSelectedPaths(current=>current.includes(path)?current.filter(x=>x!==path):[...current,path].slice(0,8));
   };
+  const createSession=async()=>{
+    if(!active)return;
+    try{
+      const session=await request('/api/coding/workspaces/'+workspaceId+'/sessions',{method:'POST',body:JSON.stringify({title:task.trim().slice(0,160)||'Coding session'})});
+      setSessionId(session.id);setSessions(current=>[session,...current]);
+      if(task.trim())await request('/api/coding/sessions/'+session.id+'/events',{method:'POST',body:JSON.stringify({role:'user',content:task.trim()})});
+      await request('/api/coding/sessions/'+session.id+'/checkpoint',{method:'PUT',body:JSON.stringify({checkpoint:{task,selected_paths:selectedPaths}})});
+      setNotice('Resumable coding session created.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not create session.');}
+  };
+  const resumeSession=async(id:string)=>{
+    if(!id)return;
+    try{
+      const session=await request('/api/coding/sessions/'+id);
+      setSessionId(id);setTask(session.checkpoint?.task||'');
+      setSelectedPaths(session.checkpoint?.selected_paths||[]);
+      setPlan(null);setApprovedPaths([]);
+      setNotice('Session restored. Review the saved context and regenerate the plan before applying new edits.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not restore session.');}
+  };
   const generatePlan=async()=>{
     if(!active||!task.trim()||!model){setNotice('Connect a repository, choose a model and describe the coding task.');return;}
     if(!selectedPaths.length){setNotice('Select at least one source file to provide context to the coding agent.');return;}
-    setBusy(true);setPlan(null);setNotice('Planning the change with the selected AI model…');
+    setBusy(true);setPlan(null);setApprovedPaths([]);setNotice('Planning the change with the selected AI model…');
     try{const result=await request('/api/coding/workspaces/'+workspaceId+'/plan',{method:'POST',body:JSON.stringify({task,provider,model,paths:selectedPaths})});
-      setPlan(result);setNotice('Plan ready. Review every proposed file replacement before applying it.');
+      setPlan(result);
+      setApprovedPaths([]);
+      if(sessionId){
+        await request('/api/coding/sessions/'+sessionId+'/events',{method:'POST',body:JSON.stringify({role:'assistant',content:'Plan: '+result.summary})});
+        await request('/api/coding/sessions/'+sessionId+'/checkpoint',{method:'PUT',body:JSON.stringify({checkpoint:{task,selected_paths:selectedPaths,plan_summary:result.summary,plan_steps:result.steps,updated_at:Date.now()}})});
+      }
+      setNotice('Plan ready. Select each file you approve before applying its patch.');
     }catch(e){setNotice(e instanceof Error?e.message:'Could not create coding plan.');}finally{setBusy(false);}
   };
 
@@ -96,11 +129,15 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     }catch(e){setNotice(e instanceof Error?e.message:'Specialist agents could not complete.');}finally{setBusy(false);}
   };
   const applyPlan=async()=>{
-    if(!plan||!window.confirm('Apply the reviewed AI-generated file changes? TomOS will create a rollback backup first.'))return;
+    if(!plan||!approvedPaths.length||!window.confirm('Apply only the individually approved file patches? TomOS will create a rollback backup first.'))return;
     setBusy(true);
-    try{const result=await request('/api/coding/plans/'+plan.id+'/apply',{method:'POST',body:JSON.stringify({approved:true})});
+    try{
+      const result=await request('/api/coding/plans/'+plan.id+'/apply',{method:'POST',body:JSON.stringify({approved:true,approved_paths:approvedPaths})});
       setOutput('Applied files: '+result.paths.join(', ')+'\nRollback backup: '+result.backup_id);
-      setPlan(null);await refreshFiles();setNotice('Changes applied. Review the Git diff and run tests before committing.');
+      setPlan(result.remaining_paths?.length?{...plan,edits:plan.edits.filter(edit=>result.remaining_paths.includes(edit.path))}:null);
+      setApprovedPaths([]);
+      await refreshFiles();
+      setNotice(result.plan_completed?'All approved patches applied. Review the Git diff and run tests.':'Approved patches applied. Remaining files still require individual approval.');
     }catch(e){setNotice(e instanceof Error?e.message:'Could not apply plan.');}finally{setBusy(false);}
   };
   const runCheck=async()=>{
@@ -178,10 +215,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       <small>Cgroup v2: {sandbox?.cgroup?.available?'active':sandbox?.cgroup?.required?'required but unavailable':'not configured (RLIMIT fallback)'}</small>
       <small>Seccomp: {sandbox?.seccomp?.library_detected?(sandbox?.seccomp?.enabled?'libseccomp available; syscall filter enabled':'available but disabled'):'libseccomp unavailable'}{sandbox?.seccomp?.required?' · required':''}</small>
       <small>Curated runtimes: {sandbox?.runtimes?.runtimes?.length?sandbox.runtimes.runtimes.map(x=>x.name+' '+x.version).join(' · '):'none configured'}</small>
+      {sandbox?.diagnostics&&<details className="coding-sandbox-diagnostics"><summary>Linux sandbox diagnostics ({sandbox.diagnostics.filter(x=>x.status!=='ok').length} attention items)</summary>{sandbox.diagnostics.map(item=><div key={item.id} className="coding-diagnostic-row"><b>{item.id.replaceAll('_',' ')}</b><span className={'sandbox-diagnostic-state '+item.status}>{item.status}</span><small>{item.detail}</small>{item.action&&<small><b>Suggested action:</b> {item.action}</small>}</div>)}</details>}
     </div>
     <div className="panel coding-connect"><div className="coding-section-title"><FolderGit2 size={17}/><b>Repository workspaces</b></div><div className="coding-connect-row"><input value={repoUrl} onChange={e=>setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repository"/><button className="coding-primary" disabled={busy} onClick={()=>void connect()}>Connect repository</button></div>
       {workspaces.length>0&&<select value={workspaceId} onChange={e=>{setWorkspaceId(e.target.value);setPlan(null);setOpened('');setJob(null);setJobHistory([]);}}>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name} · {item.branch}</option>)}</select>}
       {active&&<div className="coding-workspace-meta"><span><GitBranch size={13}/> {active.branch}</span><a href={active.url} target="_blank" rel="noreferrer">{active.url}</a></div>}
+      {active&&<div className="coding-session-bar"><b>Agent sessions</b><select value={sessionId} onChange={e=>void resumeSession(e.target.value)}><option value="">Select a saved session…</option>{sessions.map(item=><option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}</select><button className="coding-secondary" onClick={()=>void createSession()}>Save / start session</button></div>}
     </div>
     {!active?<div className="panel coding-empty"><FolderGit2 size={28}/><b>No repository connected</b><p>Connect a GitHub repository to start an agentic coding session.</p></div>:<>
       <div className="coding-grid">
@@ -194,12 +233,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
           <div className="coding-model-line">Model: <b>{selectedModel||'No model selected'}</b></div>
           <div className="coding-agent-actions"><button className="coding-primary" disabled={busy||!model} onClick={()=>void generatePlan()}><Sparkles size={15}/> {busy?'Working…':'Plan coding task'}</button><button className="coding-secondary" disabled={busy||!model} onClick={()=>void collaborate()}><ChevronRight size={15}/> Delegate to specialist agents</button></div>
           {specialists.length>0&&<div className="coding-specialists"><h3>Specialist agent handoff</h3>{specialists.map(item=><details key={item.role} open><summary>{item.role}</summary><pre>{item.result}</pre></details>)}</div>}
-          {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary>{edit.is_new?'Create':'Edit'} · {edit.path}</summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy} onClick={()=>void applyPlan()}><ShieldCheck size={15}/> Approve and apply changes</button></div>}
+          {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary><label><input type="checkbox" checked={approvedPaths.includes(edit.path)} onChange={e=>setApprovedPaths(current=>e.target.checked?[...current,edit.path]:current.filter(path=>path!==edit.path))}/> {edit.is_new?'Create':'Edit'} · {edit.path}</label></summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy||!approvedPaths.length} onClick={()=>void applyPlan()}><ShieldCheck size={15}/> Apply {approvedPaths.length} approved file(s)</button></div>}
         </div>
       </div>
       <div className="panel coding-tools"><div className="coding-section-title"><Wrench size={16}/><b>Development tools</b></div><div className="coding-tool-row"><select value={check} onChange={e=>setCheck(e.target.value)}>{['npm run build','npm test','pytest','python -m pytest','cargo test','go test ./...'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>void runCheck()} disabled={busy||!sandbox?.ready||!!(job&&['queued','running','cancelling'].includes(job.status))}><Play size={14}/> Start background check</button><button onClick={()=>void review()} disabled={busy||!model}>AI code review</button></div>
-        {job&&<div className="coding-job"><div><b>{job.check_name}</b><span>{job.status.toUpperCase()}</span></div><p>{job.progress}</p>{['queued','running','cancelling'].includes(job.status)&&<button className="coding-secondary" onClick={()=>void cancelJob()}>Cancel job</button>}</div>}
-        {jobHistory.length>0&&<details className="coding-job-history"><summary>Recent task history ({jobHistory.length})</summary>{jobHistory.map(item=><div key={item.id}><b>{item.check_name}</b><span>{item.status}</span><small>{item.progress}</small>{['failed','cancelled','interrupted'].includes(item.status)&&<button className="coding-secondary" onClick={()=>void retryJob(item.id)}>Retry</button>}</div>)}</details>}
+        {job&&<div className="coding-job"><div><b>{job.check_name}</b><span>{job.status.toUpperCase()} · attempt {job.attempt||1}</span></div><p>{job.progress}</p>{job.failure_code&&<small>Failure category: {job.failure_code.replaceAll('_',' ')}{job.retryable?' · retry available':''}</small>}{['queued','running','cancelling'].includes(job.status)&&<button className="coding-secondary" onClick={()=>void cancelJob()}>Cancel job</button>}</div>}
+        {jobHistory.length>0&&<details className="coding-job-history"><summary>Recent task history ({jobHistory.length})</summary>{jobHistory.map(item=><div key={item.id}><b>{item.check_name}</b><span>{item.status}</span><small>{item.progress} · attempt {item.attempt||1}{item.failure_code?' · '+item.failure_code.replaceAll('_',' '):''}</small>{['failed','cancelled','interrupted'].includes(item.status)&&<button className="coding-secondary" onClick={()=>void retryJob(item.id)}>Retry</button>}</div>)}</details>}
         <pre className="coding-output">{output||'Test results, code reviews and analysis output will appear here.'}</pre></div>
       <div className="panel coding-git"><div className="coding-section-title"><GitBranch size={16}/><b>Git integration</b></div><pre className="coding-output">{gitStatus||'Git status not loaded.'}</pre><div className="coding-tool-row"><input value={branch} onChange={e=>setBranch(e.target.value)} aria-label="New branch name"/><button onClick={()=>void createBranch()} disabled={busy}>Create branch</button></div><div className="coding-tool-row"><input value={commitMessage} onChange={e=>setCommitMessage(e.target.value)} aria-label="Commit message"/><button onClick={()=>void commit()} disabled={busy||!selectedPaths.length}><GitCommit size={14}/> Commit selected files</button></div><div className="coding-tool-row"><input value={prTitle} onChange={e=>setPrTitle(e.target.value)} aria-label="Pull request title"/><button onClick={()=>void createPr()} disabled={busy}><GitPullRequest size={14}/> Push and open PR</button></div></div>
       <div className="panel coding-rea"><div className="coding-section-title"><Microscope size={17}/><b>REA · Reverse Engineer Anything</b><span className="rea-unavailable">EXECUTION DISABLED</span></div><p className="coding-help">REA reverse-engineering support is temporarily unavailable. The previous execution path is disabled because it has not yet been integrated into the isolated sandbox.</p><div className="coding-rea-status">Package: {rea?.package||'rea-agents@7.0.0'} · Licence: MIT · Node: {rea?.node_version||'not detected'}</div><p className="coding-help">No REA command can be launched from this workspace. It will return only after sandbox integration and security tests are complete.</p></div>

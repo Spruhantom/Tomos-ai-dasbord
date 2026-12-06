@@ -291,3 +291,20 @@
 .coding-job-history{margin:10px 0;padding:10px;border:1px solid #8ba8ff24;border-radius:8px;color:#c8d8f4;font-size:9px}
 .coding-job-history>div{display:grid;grid-template-columns:1fr auto;gap:4px;padding:8px 0;border-top:1px solid #8ba8ff20}
 .coding-job-history>div small{grid-column:1/-1;color:#8fa1bf}
+
+
+/* V1 coding-session recovery, per-file approvals and Linux diagnostics */
+.coding-session-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.coding-session-bar select{flex:1;min-width:180px}
+.coding-sandbox-diagnostics{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.coding-sandbox-diagnostics summary{cursor:pointer;font-weight:650}
+.coding-diagnostic-row{display:grid;grid-template-columns:minmax(100px,auto) auto;gap:5px 12px;padding:9px 0;border-bottom:1px solid var(--border)}
+.coding-diagnostic-row small{grid-column:1/-1;color:var(--muted)}
+.sandbox-diagnostic-state{font-size:11px;text-transform:uppercase;font-weight:700}
+.sandbox-diagnostic-state.ok{color:var(--success,#36a879)}
+.sandbox-diagnostic-state.warning{color:var(--warning,#c28b32)}
+.sandbox-diagnostic-state.blocked,.sandbox-diagnostic-state.missing,.sandbox-diagnostic-state.disabled,.sandbox-diagnostic-state.unsupported{color:var(--danger,#d56b6b)}
+.coding-plan details summary label{display:flex;align-items:center;gap:8px;cursor:pointer}
+.coding-plan details summary input{accent-color:var(--accent)}
+.local-model-health p{margin:8px 0;color:var(--text)}
+.local-model-health small{color:var(--muted)}

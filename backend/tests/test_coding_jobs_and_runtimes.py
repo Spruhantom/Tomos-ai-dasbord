@@ -398,3 +398,22 @@ def test_coding_job_event_stream_uses_real_sse_line_breaks(monkeypatch):
     assert "event: update\ndata: " in payload
     assert payload.endswith("\n\n")
     assert r"\n" not in payload
+
+
+def test_interrupted_job_retry_records_attempt_and_origin(tmp_path):
+    manager = CodingJobManager(fake_workspace(tmp_path))
+    with manager._connect() as db:
+        db.execute(
+            "INSERT INTO coding_jobs(id,workspace_id,check_name,command,status,progress,created_at,updated_at,attempt,failure_code,retryable) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            ("interrupted-1", "workspace-1", "pytest", "pytest -q", "interrupted",
+             "backend restarted", 1.0, 1.0, 2, "backend_restart", 1),
+        )
+    retried = manager.retry("interrupted-1", True)
+    assert retried["attempt"] == 3
+    assert retried["retry_of"] == "interrupted-1"
+
+
+def test_job_failure_diagnostics_classify_sandbox_and_timeout():
+    assert CodingJobManager._failure_code("Sandbox command timed out") == "timeout"
+    assert CodingJobManager._failure_code("bubblewrap namespace probe failed") == "sandbox_unavailable"
+    assert CodingJobManager._failure_code("compiler returned non-zero") == "command_failed"

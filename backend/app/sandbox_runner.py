@@ -184,6 +184,29 @@ class SandboxRunner:
             if linux else "The initial sandbox runner supports Linux only; execution is disabled."
         )
         runtime_catalog = self.runtime_catalog()
+        diagnostics = [
+            {"id": "platform", "status": "ok" if linux else "unsupported",
+             "detail": "Linux sandbox execution is supported." if linux else "Linux bubblewrap execution is unavailable on this platform.",
+             "action": None if linux else "Use the Linux V1 runtime; Windows sandbox expansion is planned for V2."},
+            {"id": "bubblewrap", "status": "ok" if bool(self._bwrap) else "missing",
+             "detail": self._bwrap or "bubblewrap executable was not found.",
+             "action": None if self._bwrap else "Install bubblewrap using your distribution package manager."},
+            {"id": "namespaces", "status": "ok" if available else "blocked",
+             "detail": "Namespace probe passed." if available else (self._probe_reason or "Namespace probe failed."),
+             "action": None if available else "Check unprivileged user namespaces and bubblewrap policy; inspect kernel and distribution restrictions."},
+            {"id": "sandbox_enabled", "status": "ok" if enabled else "disabled",
+             "detail": "Sandbox execution is enabled." if enabled else "TOMOS_SANDBOX_ENABLED is not enabled.",
+             "action": None if enabled else "Set TOMOS_SANDBOX_ENABLED=1 after the namespace probe succeeds."},
+            {"id": "cgroup_v2", "status": "ok" if cgroup["available"] or not cgroup["required"] else "blocked",
+             "detail": cgroup["reason"] or "Cgroup v2 limits are available.",
+             "action": None if cgroup["available"] or not cgroup["required"] else "Configure a delegated cgroup v2 directory with cpu, memory and pids controllers."},
+            {"id": "seccomp", "status": "ok" if seccomp_ok else "blocked",
+             "detail": "libseccomp policy is available." if seccomp_library else "libseccomp library was not detected.",
+             "action": None if seccomp_ok else "Install libseccomp and enable the configured seccomp policy."},
+            {"id": "runtime_catalog", "status": "ok" if runtime_catalog.get("runtimes") else ("warning" if not runtime_catalog.get("configured") else "blocked"),
+             "detail": runtime_catalog.get("reason") or f"{len(runtime_catalog.get('runtimes', []))} curated runtime(s) available.",
+             "action": "Configure TOMOS_RUNTIME_ROOT and install a signed curated runtime." if not runtime_catalog.get("runtimes") else None},
+        ]
         return {
             "enabled": enabled,
             "available": available,
@@ -204,6 +227,7 @@ class SandboxRunner:
                                 "cgroup_processes": 64 if cgroup["available"] else None},
             "reason": reason,
             "runtime_probe": "passed" if available else "failed",
+            "diagnostics": diagnostics,
         }
 
     def _seccomp_filter(self):

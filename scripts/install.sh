@@ -7,6 +7,7 @@ API="http://127.0.0.1:8000"
 WEB="http://127.0.0.1:4173"
 WITH_PIPER=1
 OPEN_APP=1
+CHECK_ONLY=0
 
 log(){ printf '[TomOS] %s\n' "$*"; }
 warn(){ printf '[TomOS] WARNING: %s\n' "$*" >&2; }
@@ -16,7 +17,8 @@ for arg in "$@"; do
   case "$arg" in
     --no-piper) WITH_PIPER=0 ;;
     --no-launch) OPEN_APP=0 ;;
-    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch]"; exit 0 ;;
+    --check) CHECK_ONLY=1 ;;
+    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check]"; exit 0 ;;
     *) fail "Unknown option: $arg" ;;
   esac
 done
@@ -28,6 +30,7 @@ command -v curl >/dev/null 2>&1 || fail "curl is required."
 . /etc/os-release
 
 if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! python3 -m venv --help >/dev/null 2>&1 || ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1 || [[ "$(node --version 2>/dev/null | sed 's/^v//' | cut -d. -f1)" -lt 18 ]]; then
+  [[ "$CHECK_ONLY" -eq 0 ]] || fail "Prerequisites are missing. Install git, Python 3.11+, venv, Node.js 18+ and npm."
   command -v sudo >/dev/null 2>&1 || fail "Install git, Python 3.11+, venv, Node.js and npm first (sudo required for system packages)."
   case "$ID" in
     ubuntu|debian|linuxmint|pop|neon|elementary)
@@ -51,6 +54,11 @@ command -v node >/dev/null 2>&1 || fail "node is missing."
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || fail "Python 3.11 or newer is required."
 NODE_MAJOR="$(node --version | sed 's/^v//' | cut -d. -f1)"
 [[ "$NODE_MAJOR" -ge 18 ]] || fail "Node.js 18 or newer is required."
+
+if [[ "$CHECK_ONLY" -eq 1 ]]; then
+  log "Linux prerequisite check passed: $ID · Python $(python3 --version 2>&1) · Node.js $(node --version) · npm $(npm --version)"
+  exit 0
+fi
 
 mkdir -p "$HOME/.local/opt" "$DATA_DIR"
 if [[ -d "$APP_DIR/.git" ]]; then

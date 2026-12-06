@@ -37,3 +37,15 @@ def test_delete_only_removes_selected_model_file(tmp_path, monkeypatch):
 def test_model_storage_is_scoped_to_owner_and_repository(tmp_path, monkeypatch):
     monkeypatch.setattr(model_manager, "MODEL_ROOT", tmp_path)
     assert model_manager._model_dir("owner/model") == tmp_path / "owner" / "model"
+
+
+def test_partial_model_download_is_discoverable_after_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(model_manager, "MODEL_ROOT", tmp_path)
+    partial = tmp_path / "owner" / "model" / "weights.gguf.part"
+    partial.parent.mkdir(parents=True)
+    partial.write_bytes(b"partial model data")
+    items = model_manager.list_downloads()
+    match = next(item for item in items if item["filename"] == "weights.gguf")
+    assert match["status"] == "paused"
+    assert match["resumable"] is True
+    assert match["downloaded_bytes"] == len(b"partial model data")
