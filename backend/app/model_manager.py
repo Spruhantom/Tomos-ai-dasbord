@@ -80,7 +80,7 @@ async def _download_file(download_id: str, model_id: str, filename: str, expecte
                     raise ValueError("The model host did not honour the resume request; retry the download.")
                 if append:
                     content_range = response.headers.get("content-range", "")
-                    match = re.fullmatch(r"bytes (\\d+)-(\\d+)/(\\d+|\\*)", content_range)
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+|\*)", content_range)
                     if not match or int(match.group(1)) != existing:
                         raise ValueError("The model host returned an invalid byte range; the partial file was not modified.")
                 total_header = int(response.headers.get("content-length", "0") or 0)
