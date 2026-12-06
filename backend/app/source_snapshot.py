@@ -40,7 +40,9 @@ def _copy_regular_file(entry: Path, target: Path, expected, remaining_bytes: int
         current = entry.lstat()
         if (not stat.S_ISREG(before.st_mode) or not stat.S_ISREG(current.st_mode)
                 or not _same_file(expected, before) or not _same_file(before, current)
-                or before.st_nlink > 1):
+                or expected.st_size != before.st_size
+                or expected.st_mtime_ns != before.st_mtime_ns
+                or expected.st_ctime_ns != before.st_ctime_ns or before.st_nlink > 1):
             raise ValueError("Source snapshot detected a changed, linked or non-regular file.")
         with os.fdopen(descriptor, "rb", closefd=False) as source, target.open("xb") as destination:
             while True:
