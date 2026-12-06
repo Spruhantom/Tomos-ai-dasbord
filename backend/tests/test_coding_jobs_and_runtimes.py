@@ -332,7 +332,6 @@ def test_full_rootfs_requires_trusted_ed25519_signature(tmp_path, monkeypatch):
     (image / "runtime.json").write_text(json.dumps(manifest), encoding="utf-8")
     monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
     runner = SandboxRunner(tmp_path / "data")
-    assert r"\n" not in payload
 
     monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_ED25519_KEYS", base64.b64encode(b"x" * 32).decode())
     with pytest.raises(SandboxUnavailable, match="signature is not trusted"):
@@ -398,4 +397,4 @@ def test_coding_job_event_stream_uses_real_sse_line_breaks(monkeypatch):
     payload = asyncio.run(collect())
     assert "event: update\ndata: " in payload
     assert payload.endswith("\n\n")
-    assert r"\\n" not in payload
+    assert r"\n" not in payload
