@@ -141,7 +141,7 @@ class CodingRecoveryStore:
                 status = "stopped"
             else:
                 status = "failed_review"
-            db.execute("UPDATE coding_recoveries SET status=?,last_inspection=?,updated_at=? WHERE id=?",
+            db.execute("UPDATE coding_recoveries SET status=?,last_inspection=?,test_request_id=NULL,updated_at=? WHERE id=?",
                        (status, json.dumps(inspection, ensure_ascii=False), time.time(), row["id"]))
         return self.get(row["id"])
 
