@@ -1159,7 +1159,7 @@ async def coding_agent_suggest_tool(run_id: str) -> dict:
 @app.post("/api/coding/agent-runs/{run_id}/tool-requests", status_code=201)
 async def coding_agent_request_tool(run_id: str, request: CodingAgentToolRequestBody) -> dict:
     run = _coding_job_call(lambda: _coding_agent_runs.get(run_id))
-    if run["status"] != "ready":
+    if run["status"] not in {"ready", "completed"}:
         raise HTTPException(status_code=409, detail="Complete and approve the current coding step before requesting a sandbox tool.")
     tool_request = _coding_job_call(lambda: _coding_agent_tools.create(
         run, request.check, request.rationale,
