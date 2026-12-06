@@ -55,6 +55,8 @@
 - [x] Surface multi-step progress and next-step controls in the Coding Workspace UI
 - [x] Add supervised tool requests for allowlisted sandbox checks, with per-request approval/rejection, persistent evidence and model inspection of results
 - [x] Add bounded supervised failure recovery: analyse failed checks, persist proposed fixes, require complete patch approval and separate test approval, inspect reruns and stop after three failed verification attempts
+- [x] Validate recovery approval/retry guards, duplicate-start protection, real Linux sandbox red/green checks and explicit patch rollback in CI
+- [x] Add an explicit Linux installer option to provision bubblewrap/libseccomp and enable sandbox mode; keep normal installs sandbox-disabled
 - [x] Linear visual workflow canvas with prompt, agent and output nodes
 - [x] Sequential workflow execution API using each agent's assigned model
 - [x] Agent profile creation, listing and deletion APIs
@@ -142,7 +144,8 @@
 
 ## Milestone 9 — Desktop and release
 - [ ] Tauri Linux application
-- [ ] Packaging and installer
+- [x] Maintain source installers for Linux and Windows, including clean fast-forward upgrade checks
+- [ ] Native desktop packaging and signed release installers
 - [ ] CI builds, tests and release artifacts
 
 ## Deferred features
