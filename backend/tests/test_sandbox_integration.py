@@ -52,3 +52,24 @@ def test_real_bubblewrap_has_no_outbound_network(live_sandbox, tmp_path):
             workspace,
             timeout=5,
         )
+
+
+def test_real_sandbox_reproduces_failure_then_passes_after_reviewed_fix(live_sandbox, tmp_path):
+    """Exercise a deterministic red/green regression check in a disposable workspace."""
+    workspace = tmp_path / "throwaway-recovery-workspace"
+    workspace.mkdir()
+    regression = workspace / "regression.txt"
+    regression.write_text("known-bad", encoding="utf-8")
+    check = [
+        "/bin/sh", "-c",
+        'test "$(cat /workspace/regression.txt)" = fixed || { echo "intentional regression reproduced"; exit 1; }',
+    ]
+
+    with pytest.raises(SandboxUnavailable, match="intentional regression reproduced"):
+        live_sandbox.run(check, workspace, timeout=10)
+
+    # Simulate the user-reviewed recovery patch; the host repository is never touched.
+    regression.write_text("fixed", encoding="utf-8")
+    result = live_sandbox.run(check, workspace, timeout=10)
+    assert result.returncode == 0
+    assert regression.read_text(encoding="utf-8") == "fixed"
