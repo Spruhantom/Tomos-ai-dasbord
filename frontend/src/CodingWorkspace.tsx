@@ -9,6 +9,7 @@ type Plan = { id: string; summary: string; steps: string[]; edits: Edit[] };
 type ReaStatus = { available: boolean; execution_enabled?: boolean; node_version: string | null; npx_available: boolean; package: string; license: string; note: string };
 type SandboxStatus = { diagnostics?: { id: string; status: string; detail: string; action: string | null }[]; enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] }; seccomp?: { enabled: boolean; required: boolean; library_detected: boolean }; runtimes?: { configured: boolean; runtimes: { name: string; version: string; executables: string[] }[]; reason: string | null } };
 type CodingSession = { id: string; title: string; status: string; updated_at: number };
+type AgentRun = { id: string; summary: string; steps: string[]; current_step: number; completed_steps: number; total_steps: number; status: string; current_plan_id: string | null; next_step: string | null };
 type CodingJob = { id: string; attempt?: number; retry_of?: string | null; failure_code?: string | null; retryable?: number; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
 type Specialist = { role: string; result: string };
 const request = async (path: string, init?: RequestInit) => {
@@ -35,6 +36,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [jobHistory,setJobHistory]=useState<CodingJob[]>([]);
   const [sessions,setSessions]=useState<CodingSession[]>([]);
   const [sessionId,setSessionId]=useState('');
+  const [agentRun,setAgentRun]=useState<AgentRun|null>(null);
   const [approvedPaths,setApprovedPaths]=useState<string[]>([]);
   const [check,setCheck]=useState('npm run build');
   const [branch,setBranch]=useState('feature/tomos-ai-task');
@@ -66,6 +68,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     if(activeJob)setJob(activeJob);
     const sessionData=await request('/api/coding/workspaces/'+workspaceId+'/sessions?limit=20');
     setSessions(sessionData.sessions||[]);
+    const runData=await request('/api/coding/workspaces/'+workspaceId+'/agent-runs?limit=10');
+    setAgentRun((runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||null);
     setSessionId('');
   };
   useEffect(()=>{void refresh().catch(e=>setNotice(e.message));},[]);
@@ -121,6 +125,18 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     }catch(e){setNotice(e instanceof Error?e.message:'Could not create coding plan.');}finally{setBusy(false);}
   };
 
+  const startAgentRun=async()=>{
+    if(!active||!task.trim()||!model||!selectedPaths.length){setNotice('Connect a repository, select a model and source files, and describe the task.');return;}
+    setBusy(true);setPlan(null);setApprovedPaths([]);setNotice('Breaking the task into independently reviewable steps…');
+    try{const result=await request('/api/coding/workspaces/'+workspaceId+'/agent-runs',{method:'POST',body:JSON.stringify({task,provider,model,paths:selectedPaths})});setAgentRun(result.run);setNotice('Multi-step plan saved. Generate the first step when ready.');}
+    catch(e){setNotice(e instanceof Error?e.message:'Could not start autonomous run.');}finally{setBusy(false);}
+  };
+  const generateAgentStep=async()=>{
+    if(!agentRun)return;
+    setBusy(true);setPlan(null);setApprovedPaths([]);setNotice('Generating only the current agent step…');
+    try{const result=await request('/api/coding/agent-runs/'+agentRun.id+'/step',{method:'POST'});setAgentRun(result.run);setPlan(result.plan);setNotice('Step plan ready. Review every file and approve only the changes you want.');}
+    catch(e){setNotice(e instanceof Error?e.message:'Could not generate agent step.');}finally{setBusy(false);}
+  };
   const collaborate=async()=>{
     if(!active||!task.trim()||!model||!selectedPaths.length){setNotice('Connect a repository, select a model and source files, and describe the task.');return;}
     setBusy(true);setSpecialists([]);setNotice('Delegating research, architecture and QA review to specialist agents…');
@@ -136,6 +152,11 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       setOutput('Applied files: '+result.paths.join(', ')+'\nRollback backup: '+result.backup_id);
       setPlan(result.remaining_paths?.length?{...plan,edits:plan.edits.filter(edit=>result.remaining_paths.includes(edit.path))}:null);
       setApprovedPaths([]);
+      if(result.plan_completed&&agentRun&&agentRun.current_plan_id===plan.id){
+        const advanced=await request('/api/coding/agent-runs/'+agentRun.id+'/complete-step',{method:'POST',body:JSON.stringify({approved:true,plan_id:plan.id})});
+        setAgentRun(advanced.run);
+        setNotice(advanced.run.status==='completed'?'Autonomous task completed. Review the Git diff and run the required checks.':'Step approved and completed. Generate the next step to continue.');
+      }
       await refreshFiles();
       setNotice(result.plan_completed?'All approved patches applied. Review the Git diff and run tests.':'Approved patches applied. Remaining files still require individual approval.');
     }catch(e){setNotice(e instanceof Error?e.message:'Could not apply plan.');}finally{setBusy(false);}
@@ -218,7 +239,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       {sandbox?.diagnostics&&<details className="coding-sandbox-diagnostics"><summary>Linux sandbox diagnostics ({sandbox.diagnostics.filter(x=>x.status!=='ok').length} attention items)</summary>{sandbox.diagnostics.map(item=><div key={item.id} className="coding-diagnostic-row"><b>{item.id.replaceAll('_',' ')}</b><span className={'sandbox-diagnostic-state '+item.status}>{item.status}</span><small>{item.detail}</small>{item.action&&<small><b>Suggested action:</b> {item.action}</small>}</div>)}</details>}
     </div>
     <div className="panel coding-connect"><div className="coding-section-title"><FolderGit2 size={17}/><b>Repository workspaces</b></div><div className="coding-connect-row"><input value={repoUrl} onChange={e=>setRepoUrl(e.target.value)} placeholder="https://github.com/owner/repository"/><button className="coding-primary" disabled={busy} onClick={()=>void connect()}>Connect repository</button></div>
-      {workspaces.length>0&&<select value={workspaceId} onChange={e=>{setWorkspaceId(e.target.value);setPlan(null);setOpened('');setJob(null);setJobHistory([]);}}>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name} · {item.branch}</option>)}</select>}
+      {workspaces.length>0&&<select value={workspaceId} onChange={e=>{setWorkspaceId(e.target.value);setPlan(null);setAgentRun(null);setOpened('');setJob(null);setJobHistory([]);}}>{workspaces.map(item=><option key={item.id} value={item.id}>{item.name} · {item.branch}</option>)}</select>}
       {active&&<div className="coding-workspace-meta"><span><GitBranch size={13}/> {active.branch}</span><a href={active.url} target="_blank" rel="noreferrer">{active.url}</a></div>}
       {active&&<div className="coding-session-bar"><b>Agent sessions</b><select value={sessionId} onChange={e=>void resumeSession(e.target.value)}><option value="">Select a saved session…</option>{sessions.map(item=><option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}</select><button className="coding-secondary" onClick={()=>void createSession()}>Save / start session</button></div>}
     </div>
@@ -232,6 +253,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
           <textarea value={task} onChange={e=>setTask(e.target.value)} placeholder="Describe the bug or feature. Include expected behaviour and acceptance criteria…"/>
           <div className="coding-model-line">Model: <b>{selectedModel||'No model selected'}</b></div>
           <div className="coding-agent-actions"><button className="coding-primary" disabled={busy||!model} onClick={()=>void generatePlan()}><Sparkles size={15}/> {busy?'Working…':'Plan coding task'}</button><button className="coding-secondary" disabled={busy||!model} onClick={()=>void collaborate()}><ChevronRight size={15}/> Delegate to specialist agents</button></div>
+          <div className="coding-agent-actions"><button className="coding-secondary" disabled={busy||!model||!selectedPaths.length} onClick={()=>void startAgentRun()}><Sparkles size={15}/> Start multi-step run</button>{agentRun&&<button className="coding-primary" disabled={busy||agentRun.status==='completed'||agentRun.status==='awaiting_approval'} onClick={()=>void generateAgentStep()}><ChevronRight size={15}/> Generate next step</button>}</div>
+          {agentRun&&<div className="coding-agent-run"><div><b>Autonomous task progress</b><span>{agentRun.completed_steps}/{agentRun.total_steps} steps · {agentRun.status.replaceAll('_',' ')}</span></div><p>{agentRun.summary}</p><ol>{agentRun.steps.map((step,index)=><li key={index} className={index<agentRun.current_step?'completed':index===agentRun.current_step?'current':''}>{step}</li>)}</ol>{agentRun.status==='awaiting_approval'&&<small>Review and apply the current step's selected file changes before continuing.</small>}{agentRun.status==='completed'&&<small>All planned steps have been explicitly approved and completed. Run checks and review the final diff.</small>}</div>}
           {specialists.length>0&&<div className="coding-specialists"><h3>Specialist agent handoff</h3>{specialists.map(item=><details key={item.role} open><summary>{item.role}</summary><pre>{item.result}</pre></details>)}</div>}
           {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary><label><input type="checkbox" checked={approvedPaths.includes(edit.path)} onChange={e=>setApprovedPaths(current=>e.target.checked?[...current,edit.path]:current.filter(path=>path!==edit.path))}/> {edit.is_new?'Create':'Edit'} · {edit.path}</label></summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy||!approvedPaths.length} onClick={()=>void applyPlan()}><ShieldCheck size={15}/> Apply {approvedPaths.length} approved file(s)</button></div>}
         </div>
