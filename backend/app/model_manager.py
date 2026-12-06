@@ -69,10 +69,10 @@ async def _download_file(download_id: str, model_id: str, filename: str, expecte
         headers = {"Range": f"bytes={existing}-"} if existing else {}
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=20.0), follow_redirects=True) as client:
             async with client.stream("GET", f"{HF_RESOLVE}/{model_id}/resolve/main/{filename}", headers=headers) as response:
-                response.raise_for_status()
                 if existing and response.status_code == 416:
                     partial.unlink(missing_ok=True)
                     raise ValueError("The saved resume offset was rejected; the partial file was reset. Retry the download.")
+                response.raise_for_status()
                 append = bool(existing and response.status_code == 206)
                 if existing and response.status_code == 200:
                     existing = 0
