@@ -1185,8 +1185,9 @@ async def coding_agent_approve_tool(request_id: str, request: CodingApprovalRequ
     item = _coding_job_call(lambda: _coding_agent_tools.claim(request_id))
     recovery = _coding_recoveries.latest_for_request(request_id)
     try:
-        attempt = recovery["attempt_count"] + 1 if recovery else 1
         retry_of = (recovery.get("last_job_id") or recovery.get("source_job_id")) if recovery else None
+        previous_job = _coding_job_call(lambda: _coding_jobs.get(retry_of)) if retry_of else None
+        attempt = (previous_job.get("attempt", 1) + 1) if previous_job else 1
         job = _coding_job_call(lambda: _coding_jobs.start(
             item["workspace_id"], item["check_name"], approved=True,
             attempt=attempt, retry_of=retry_of,
