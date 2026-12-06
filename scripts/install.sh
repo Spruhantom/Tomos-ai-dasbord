@@ -216,7 +216,11 @@ DESKTOP
 
 if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user daemon-reload >/dev/null 2>&1; then
   warn "No systemd user session detected. App files are installed; start backend and frontend manually."
-  warn "Backend: cd $APP_DIR/backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000"
+  if [[ "$ENABLE_SANDBOX" -eq 1 ]]; then
+    warn "Backend: cd $APP_DIR/backend && TOMOS_DATA_DIR=$DATA_DIR TOMOS_SANDBOX_ENABLED=1 TOMOS_SECCOMP_ENABLED=1 TOMOS_SECCOMP_REQUIRED=1 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000"
+  else
+    warn "Backend: cd $APP_DIR/backend && .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000"
+  fi
   warn "Frontend: cd $APP_DIR/frontend && npm run preview -- --host 127.0.0.1 --port 4173"
   exit 0
 fi
