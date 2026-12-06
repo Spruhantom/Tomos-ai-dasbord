@@ -30,12 +30,12 @@ git -C "$TMP/seed" add README.txt
 git -C "$TMP/seed" commit -m "upgrade version" >/dev/null
 git -C "$TMP/seed" push origin main >/dev/null
 
-TOMOS_INSTALL_DIR="$TMP/install" bash "$INSTALLER" --check-upgrade
+TOMOS_INSTALL_DIR="$TMP/install" bash "$INSTALLER" --upgrade-only
 grep -q "version two" "$TMP/install/README.txt"
 
 # A dirty installation must never be overwritten by an upgrade.
 printf 'local user change\n' >> "$TMP/install/README.txt"
-if TOMOS_INSTALL_DIR="$TMP/install" bash "$INSTALLER" --check-upgrade >/dev/null 2>&1; then
+if TOMOS_INSTALL_DIR="$TMP/install" bash "$INSTALLER" --upgrade-only >/dev/null 2>&1; then
   echo "Installer unexpectedly accepted a dirty checkout." >&2
   exit 1
 fi
