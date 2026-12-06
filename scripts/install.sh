@@ -7,7 +7,8 @@ API="http://127.0.0.1:8000"
 WEB="http://127.0.0.1:4173"
 WITH_PIPER=1
 OPEN_APP=1
-CHECK_ONLY=0\nCHECK_UPGRADE=0
+CHECK_ONLY=0
+CHECK_UPGRADE=0
 
 log(){ printf '[TomOS] %s\n' "$*"; }
 warn(){ printf '[TomOS] WARNING: %s\n' "$*" >&2; }
@@ -24,7 +25,8 @@ fast_forward_checkout(){
   case "$arg" in
     --no-piper) WITH_PIPER=0 ;;
     --no-launch) OPEN_APP=0 ;;
-    --check) CHECK_ONLY=1 ;;\n    --check-upgrade) CHECK_UPGRADE=1 ;;
+    --check) CHECK_ONLY=1 ;;
+    --check-upgrade) CHECK_UPGRADE=1 ;;
     -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check] [--check-upgrade]"; exit 0 ;;
     *) fail "Unknown option: $arg" ;;
   esac
