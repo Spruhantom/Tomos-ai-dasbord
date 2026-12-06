@@ -600,6 +600,79 @@ class SandboxRunner:
                 finally:
                     fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
 
+    def _verify_audit_chain_locked(self, key: bytes | None) -> str:
+        previous_mac = ""
+        for audit_file in self._audit_files():
+            if not audit_file.exists():
+                continue
+            with audit_file.open("r", encoding="utf-8") as source:
+                for line_number, line in enumerate(source, start=1):
+                    try:
+                        existing = json.loads(line)
+                        integrity = existing.pop("integrity", None)
+                        if key is None:
+                            if integrity is not None:
+                                raise ValueError("Signed audit log requires its HMAC key.")
+                            continue
+                        if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
+                            raise ValueError("Unsigned or malformed record in signed audit log.")
+                        if integrity.get("prev") != previous_mac:
+                            raise ValueError("Sandbox audit hash chain is broken.")
+                        supplied_mac = integrity.get("mac")
+                        expected_mac = hmac.new(
+                            key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
+                            hashlib.sha256
+                        ).hexdigest()
+                        if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
+                            raise ValueError("Sandbox audit record authentication failed.")
+                        previous_mac = supplied_mac
+                    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                        raise SandboxUnavailable(
+                            "Sandbox audit integrity verification failed at " +
+                            audit_file.name + " line " + str(line_number) + "."
+                        ) from exc
+        return previous_mac
+
+    def _rotate_active_segment_locked(self, key: bytes | None) -> dict:
+        segment_dir = self.audit_path.parent / "audit-segments"
+        segment_dir.mkdir(mode=0o700, exist_ok=True)
+        if not self.audit_path.exists() or self.audit_path.stat().st_size == 0:
+            return {"rotated": False, "reason": "active audit segment is empty"}
+        index = len(list(segment_dir.glob("segment-*.jsonl"))) + 1
+        segment = segment_dir / ("segment-" + str(index).zfill(8) + "-" + uuid.uuid4().hex[:8] + ".jsonl")
+        try:
+            with self.audit_path.open("rb") as source, segment.open("xb") as destination:
+                shutil.copyfileobj(source, destination, length=1024 * 1024)
+                destination.flush()
+                os.fsync(destination.fileno())
+            segment.chmod(0o600)
+            # Required anchoring happens before the active file is cleared. If it fails,
+            # the active segment remains intact and the caller fails closed.
+            self._anchor_audit_segment(segment, key)
+            with self.audit_path.open("wb") as active:
+                active.flush()
+                os.fsync(active.fileno())
+            self.audit_path.chmod(0o600)
+            return {"rotated": True, "segment": segment.name,
+                    "sha256": hashlib.sha256(segment.read_bytes()).hexdigest(),
+                    "bytes": segment.stat().st_size}
+        except Exception:
+            if segment.exists():
+                segment.unlink()
+            raise
+
+    def rotate_audit_log(self) -> dict:
+        """Verify the complete HMAC chain, anchor the active segment, and rotate it."""
+        try:
+            key = self._audit_key()
+            with self._audit_lock():
+                self._verify_audit_chain_locked(key)
+                return self._rotate_active_segment_locked(key)
+        except SandboxUnavailable:
+            raise
+        except (OSError, ImportError, ValueError) as exc:
+            raise SandboxUnavailable("Could not verify or rotate the sandbox audit log.") from exc
+
     def _audit(self, record: dict) -> None:
         try:
             key = self._audit_key()
@@ -635,9 +708,6 @@ class SandboxRunner:
                                         "Sandbox audit integrity verification failed at " +
                                         audit_file.name + " line " + str(line_number) + "."
                                     ) from exc
-                    # Verify the complete chain above before asking the remote service to anchor it.
-                    for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
-                        self._anchor_audit_segment(old_segment, key)
                     signed_record = dict(record)
                     if key is not None:
                         mac = hmac.new(
@@ -652,12 +722,7 @@ class SandboxRunner:
                     self.audit_path.chmod(0o600)
                 threshold = max(1024, int(os.getenv("TOMOS_AUDIT_ROTATE_BYTES", str(10 * 1024 * 1024))))
                 if self.audit_path.stat().st_size >= threshold:
-                    index = len(list(segment_dir.glob("segment-*.jsonl"))) + 1
-                    segment = segment_dir / ("segment-" + str(index).zfill(8) + "-" + uuid.uuid4().hex[:8] + ".jsonl")
-                    self.audit_path.replace(segment)
-                    self.audit_path.touch(mode=0o600)
-                    self.audit_path.chmod(0o600)
-                    self._anchor_audit_segment(segment, key)
+                    self._rotate_active_segment_locked(key)
         except SandboxUnavailable:
             raise
         except (OSError, ImportError, ValueError) as exc:
