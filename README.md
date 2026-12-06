@@ -2,7 +2,7 @@
 
 A local-first, voice-first AI workspace for Linux desktop and the web. TomOS brings AI chat, local model management, voice tools, visual workflows, specialist agents, a private-by-default memory vault and an approval-based coding workspace into one dashboard.
 
-> **Project status:** Core dashboard features are implemented and maintained on `main`. Linux installation is available through the one-command installer. Some advanced capabilities remain on the roadmap; see [the development roadmap](docs/ROADMAP.md).
+> **Project status:** Version 1 is the active development focus, with Linux installation, reliability, security and product improvements taking priority. Existing Windows files are retained, but new Windows platform development is deferred until Version 2. See [the development roadmap](docs/ROADMAP.md).
 
 ## Features
 

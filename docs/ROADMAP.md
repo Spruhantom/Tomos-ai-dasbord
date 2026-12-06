@@ -1,5 +1,12 @@
 # Development roadmap
 
+## Version strategy
+
+- **Version 1 (active):** continue improving the existing product, prioritising Linux installation, reliability, security, AI workflows and the Linux desktop experience.
+- **Windows during Version 1:** no new Windows platform features or Windows-specific sandbox expansion. Existing Windows code and documentation are retained; this does not remove already implemented functionality.
+- **Version 2 (future):** begin a dedicated Windows development workstream alongside continued Linux support, including installer/packaging improvements, native integration, CI coverage and a stronger Windows sandbox boundary.
+- Keep Version 1 changes separate from future Version 2 platform work. Do not describe the project as Linux-only permanently.
+
 ## Milestone 1 — Foundation
 - [x] Initialise repository and project documentation
 - [x] Create responsive dashboard shell
@@ -116,7 +123,7 @@
 - [x] Rotate HMAC-chained audit logs and support external HTTPS integrity anchoring
 - [x] Run coding checks from immutable source snapshots with separate writable output directories
 - [x] Add opt-in Windows restricted-token and Job Object execution with source/output integrity labels
-- [ ] Add Windows network isolation and AppContainer profiles; validate under production service-account policies
+- [ ] (Version 2) Add Windows network isolation and AppContainer profiles; validate under production service-account policies
 - [ ] Add broader terminal support through a disposable sandbox with network, filesystem and resource controls
 - [ ] Add patch-based diffs, per-hunk approval and conflict-aware rollback
 - [ ] Add private-repository credential onboarding and fine-grained GitHub App permissions

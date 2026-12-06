@@ -47,6 +47,7 @@ fi
 command -v git >/dev/null 2>&1 || fail "git is missing."
 command -v python3 >/dev/null 2>&1 || fail "python3 is missing."
 command -v npm >/dev/null 2>&1 || fail "npm is missing."
+command -v node >/dev/null 2>&1 || fail "node is missing."
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || fail "Python 3.11 or newer is required."
 NODE_MAJOR="$(node --version | sed 's/^v//' | cut -d. -f1)"
 [[ "$NODE_MAJOR" -ge 18 ]] || fail "Node.js 18 or newer is required."
