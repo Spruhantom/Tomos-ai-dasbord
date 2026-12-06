@@ -319,3 +319,12 @@
 .coding-agent-run li{padding-left:4px;color:var(--muted)}
 .coding-agent-run li.current{color:var(--text);font-weight:700}
 .coding-agent-run li.completed{color:var(--success,#36a879);text-decoration:line-through}
+
+
+/* Approval-controlled autonomous sandbox tools */
+.coding-agent-tool-request{display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.coding-agent-tool-request>p,.coding-agent-tool-status small,.coding-agent-tool-inspection small{margin:0;color:var(--muted);font-size:12px}
+.coding-agent-tool-request textarea{min-height:58px;width:100%;resize:vertical}
+.coding-agent-tool-status,.coding-agent-tool-inspection{display:grid;gap:7px;padding:10px;border-radius:8px;background:var(--surface-raised,var(--background))}
+.coding-agent-tool-inspection ul{margin:0;padding-left:20px}
+.coding-agent-tool-inspection li{margin:4px 0;color:var(--text)}

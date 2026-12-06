@@ -10,6 +10,7 @@ type ReaStatus = { available: boolean; execution_enabled?: boolean; node_version
 type SandboxStatus = { diagnostics?: { id: string; status: string; detail: string; action: string | null }[]; enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] }; seccomp?: { enabled: boolean; required: boolean; library_detected: boolean }; runtimes?: { configured: boolean; runtimes: { name: string; version: string; executables: string[] }[]; reason: string | null } };
 type CodingSession = { id: string; title: string; status: string; updated_at: number };
 type AgentRun = { id: string; summary: string; steps: string[]; current_step: number; completed_steps: number; total_steps: number; status: string; current_plan_id: string | null; next_step: string | null };
+type AgentToolRequest = { id: string; check_name: string; rationale: string; status: string; job_id: string | null; inspection: { summary: string; findings: string[]; suggested_changes: string[]; next_action: string } | null; job?: CodingJob };
 type CodingJob = { id: string; attempt?: number; retry_of?: string | null; failure_code?: string | null; retryable?: number; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
 type Specialist = { role: string; result: string };
 const request = async (path: string, init?: RequestInit) => {
@@ -37,6 +38,9 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [sessions,setSessions]=useState<CodingSession[]>([]);
   const [sessionId,setSessionId]=useState('');
   const [agentRun,setAgentRun]=useState<AgentRun|null>(null);
+  const [toolRequest,setToolRequest]=useState<AgentToolRequest|null>(null);
+  const [toolInspection,setToolInspection]=useState<AgentToolRequest['inspection']>(null);
+  const [toolRationale,setToolRationale]=useState('Verify the current implementation before proceeding.');
   const [approvedPaths,setApprovedPaths]=useState<string[]>([]);
   const [check,setCheck]=useState('npm run build');
   const [branch,setBranch]=useState('feature/tomos-ai-task');
@@ -71,6 +75,11 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     const runData=await request('/api/coding/workspaces/'+workspaceId+'/agent-runs?limit=10');
     const activeRun=(runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||null;
     setAgentRun(activeRun);
+    if(activeRun){
+      const toolData=await request('/api/coding/agent-runs/'+activeRun.id+'/tool-requests/latest');
+      setToolRequest(toolData.tool_request||null);
+      setToolInspection(toolData.tool_request?.inspection||null);
+    }else{setToolRequest(null);setToolInspection(null);}
     if(activeRun?.status==='awaiting_approval'&&activeRun.current_plan_id){
       const stepData=await request('/api/coding/agent-runs/'+activeRun.id+'/step');
       setPlan(stepData.plan||null);
@@ -142,6 +151,46 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     try{const result=await request('/api/coding/agent-runs/'+agentRun.id+'/step',{method:'POST'});setAgentRun(result.run);setPlan(result.plan);setNotice('Step plan ready. Review every file and approve only the changes you want.');}
     catch(e){setNotice(e instanceof Error?e.message:'Could not generate agent step.');}finally{setBusy(false);}
   };
+  const suggestAgentTool=async()=>{
+    if(!agentRun)return;
+    setBusy(true);
+    try{
+      const result=await request('/api/coding/agent-runs/'+agentRun.id+'/tool-suggestion',{method:'POST'});
+      setToolRequest(result.tool_request);setToolInspection(null);
+      setToolRationale(result.tool_request.rationale);
+      setCheck(result.tool_request.check_name);
+      setNotice('The agent requested '+result.tool_request.check_name+'. Review and approve before it runs.');
+    }catch(e){setNotice(e instanceof Error?e.message:'The agent could not suggest a sandbox check.');}
+    finally{setBusy(false);}
+  };
+  const requestAgentTool=async()=>{
+    if(!agentRun)return;
+    try{
+      const result=await request('/api/coding/agent-runs/'+agentRun.id+'/tool-requests',{method:'POST',body:JSON.stringify({check,rationale:toolRationale})});
+      setToolRequest(result.tool_request);setToolInspection(null);
+      setNotice('Sandbox check requested. Review the command and approve it before execution.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not request sandbox check.');}
+  };
+  const approveAgentTool=async(approved:boolean)=>{
+    if(!toolRequest)return;
+    if(approved&&!window.confirm('Approve '+toolRequest.check_name+' inside the isolated sandbox? Repository test/build scripts can execute code.'))return;
+    try{
+      const result=await request('/api/coding/agent-tool-requests/'+toolRequest.id+'/approve',{method:'POST',body:JSON.stringify({approved})});
+      setToolRequest(result.tool_request);
+      if(result.job)setJob(result.job);
+      setNotice(approved?'Sandbox check approved and started.':'Sandbox check request rejected.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not process tool approval.');}
+  };
+  const inspectAgentTool=async()=>{
+    if(!toolRequest)return;
+    setBusy(true);
+    try{
+      const result=await request('/api/coding/agent-tool-requests/'+toolRequest.id+'/inspect',{method:'POST'});
+      setToolRequest(result.tool_request);setToolInspection(result.inspection);
+      setNotice('The agent inspected the sandbox output and proposed next steps. No files were changed.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not inspect sandbox result.');}
+    finally{setBusy(false);}
+  };
   const collaborate=async()=>{
     if(!active||!task.trim()||!model||!selectedPaths.length){setNotice('Connect a repository, select a model and source files, and describe the task.');return;}
     setBusy(true);setSpecialists([]);setNotice('Delegating research, architecture and QA review to specialist agents…');
@@ -193,6 +242,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       setOutput([job.stdout,job.stderr,job.error].filter(Boolean).join('\n'));
       void request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10')
         .then(history=>setJobHistory(history.jobs||[])).catch(()=>{});
+      if(agentRun)void request('/api/coding/agent-runs/'+agentRun.id+'/tool-requests/latest')
+        .then(data=>{setToolRequest(data.tool_request||null);setToolInspection(data.tool_request?.inspection||null);}).catch(()=>{});
       return;
     }
     let active=true;
@@ -259,7 +310,31 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
           <div className="coding-model-line">Model: <b>{selectedModel||'No model selected'}</b></div>
           <div className="coding-agent-actions"><button className="coding-primary" disabled={busy||!model} onClick={()=>void generatePlan()}><Sparkles size={15}/> {busy?'Working…':'Plan coding task'}</button><button className="coding-secondary" disabled={busy||!model} onClick={()=>void collaborate()}><ChevronRight size={15}/> Delegate to specialist agents</button></div>
           <div className="coding-agent-actions"><button className="coding-secondary" disabled={busy||!model||!selectedPaths.length} onClick={()=>void startAgentRun()}><Sparkles size={15}/> Start multi-step run</button>{agentRun&&<button className="coding-primary" disabled={busy||agentRun.status==='completed'||(agentRun.status==='awaiting_approval'&&!!plan)} onClick={()=>void generateAgentStep()}><ChevronRight size={15}/> Generate next step</button>}</div>
-          {agentRun&&<div className="coding-agent-run"><div><b>Autonomous task progress</b><span>{agentRun.completed_steps}/{agentRun.total_steps} steps · {agentRun.status.replaceAll('_',' ')}</span></div><p>{agentRun.summary}</p><ol>{agentRun.steps.map((step,index)=><li key={index} className={index<agentRun.current_step?'completed':index===agentRun.current_step?'current':''}>{step}</li>)}</ol>{agentRun.status==='awaiting_approval'&&<small>Review and apply the current step's selected file changes before continuing.</small>}{agentRun.status==='completed'&&<small>All planned steps have been explicitly approved and completed. Run checks and review the final diff.</small>}</div>}
+          {agentRun&&<div className="coding-agent-run"><div><b>Autonomous task progress</b><span>{agentRun.completed_steps}/{agentRun.total_steps} steps · {agentRun.status.replaceAll('_',' ')}</span></div><p>{agentRun.summary}</p>
+            <div className="coding-agent-tool-request">
+              <b>Supervised sandbox tools</b>
+              <p>Ask to run an allowlisted test or build. Nothing executes until you approve the exact check.</p>
+              <textarea value={toolRationale} onChange={e=>setToolRationale(e.target.value)} aria-label="Reason for sandbox check" placeholder="Why should this check run?"/>
+              <div className="coding-agent-actions">
+                <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
+                <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
+              </div>
+              {toolRequest&&<div className="coding-agent-tool-status">
+                <b>{toolRequest.check_name} · {toolRequest.status.replaceAll('_',' ')}</b>
+                <small>{toolRequest.rationale}</small>
+                {toolRequest.status==='pending'&&<div className="coding-agent-actions"><button className="coding-primary" onClick={()=>void approveAgentTool(true)}>Approve and run</button><button className="coding-secondary" onClick={()=>void approveAgentTool(false)}>Reject</button></div>}
+                {toolRequest.status==='approved'&&<small>Job: {toolRequest.job_id||'starting'} · execution remains inside the sandbox</small>}
+                {toolRequest.status==='inspected'&&<small>Result inspected and saved as evidence for the next agent step.</small>}
+                {toolRequest.job&&['succeeded','failed','cancelled','interrupted'].includes(toolRequest.job.status)&&toolRequest.status==='approved'&&<button className="coding-secondary" disabled={busy} onClick={()=>void inspectAgentTool()}>Agent: inspect test result</button>}
+              </div>}
+              {toolInspection&&<div className="coding-agent-tool-inspection">
+                <b>Agent inspection</b><p>{toolInspection.summary}</p>
+                {toolInspection.findings.length>0&&<><b>Findings</b><ul>{toolInspection.findings.map((item,i)=><li key={i}>{item}</li>)}</ul></>}
+                {toolInspection.suggested_changes.length>0&&<><b>Suggested fixes</b><ul>{toolInspection.suggested_changes.map((item,i)=><li key={i}>{item}</li>)}</ul></>}
+                <small>Next: {toolInspection.next_action}</small>
+              </div>}
+            </div>
+            <ol>{agentRun.steps.map((step,index)=><li key={index} className={index<agentRun.current_step?'completed':index===agentRun.current_step?'current':''}>{step}</li>)}</ol>{agentRun.status==='awaiting_approval'&&<small>Review and apply the current step's selected file changes before continuing.</small>}{agentRun.status==='completed'&&<small>All planned steps have been explicitly approved and completed. Run checks and review the final diff.</small>}</div>}
           {specialists.length>0&&<div className="coding-specialists"><h3>Specialist agent handoff</h3>{specialists.map(item=><details key={item.role} open><summary>{item.role}</summary><pre>{item.result}</pre></details>)}</div>}
           {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary><label><input type="checkbox" checked={approvedPaths.includes(edit.path)} onChange={e=>setApprovedPaths(current=>e.target.checked?[...current,edit.path]:current.filter(path=>path!==edit.path))}/> {edit.is_new?'Create':'Edit'} · {edit.path}</label></summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy||!approvedPaths.length} onClick={()=>void applyPlan()}><ShieldCheck size={15}/> Apply {approvedPaths.length} approved file(s)</button></div>}
         </div>

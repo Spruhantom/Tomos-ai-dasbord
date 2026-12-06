@@ -147,9 +147,18 @@ class CodingJobManager:
                     heartbeat_at=time.time()
                 ),
             )
-            self._update(job_id, status="succeeded", progress="Check completed successfully.",
-                         stdout=result.stdout[-10000:], stderr=result.stderr[-3000:], finished_at=time.time(),
-                         heartbeat_at=time.time(), failure_code=None, retryable=0)
+            return_code = int(getattr(result, "returncode", 0) or 0)
+            if return_code == 0:
+                self._update(job_id, status="succeeded", progress="Check completed successfully.",
+                             stdout=result.stdout[-10000:], stderr=result.stderr[-3000:], finished_at=time.time(),
+                             heartbeat_at=time.time(), failure_code=None, retryable=0)
+            else:
+                self._update(job_id, status="failed",
+                             progress=f"Check exited with status {return_code}.",
+                             stdout=result.stdout[-10000:], stderr=result.stderr[-3000:],
+                             error=f"Command exited with status {return_code}.",
+                             finished_at=time.time(), heartbeat_at=time.time(),
+                             failure_code="test_failed", retryable=1)
         except Exception as exc:
             cancelled = cancel_event.is_set()
             message = str(exc)[:3000]
