@@ -14,8 +14,6 @@ import hashlib
 import hmac
 import base64
 import binascii
-import base64
-import binascii
 import stat
 import tempfile
 import platform
@@ -24,6 +22,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Sequence
 
@@ -161,6 +160,9 @@ class SandboxRunner:
         return False
 
     def status(self) -> dict:
+        if platform.system() == "Windows":
+            from app.windows_sandbox import WindowsSandboxRunner
+            return WindowsSandboxRunner().status()
         enabled = os.getenv("TOMOS_SANDBOX_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
         linux = platform.system() == "Linux"
         available = bool(linux and self._probe_runtime())
@@ -429,7 +431,8 @@ class SandboxRunner:
         except OSError as exc:
             return {"configured": True, "runtimes": [], "reason": str(exc)}
 
-    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None) -> list[str]:
+    def _command(self, argv: Sequence[str], workspace: Path, runtime: str | None = None,
+                 source_read_only: bool = False, output_dir: Path | None = None) -> list[str]:
         if not argv or not all(isinstance(x, str) and x and "\x00" not in x for x in argv):
             raise SandboxUnavailable("Invalid sandbox command.")
         candidate = workspace.absolute()
@@ -461,9 +464,23 @@ class SandboxRunner:
             if certs.exists():
                 command.extend(["--ro-bind", str(certs), "/etc/ssl/certs"])
         command.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
-                        "--dir", "/workspace", "--bind", str(workspace), "/workspace",
-                        "--chdir", "/workspace", "--setenv", "HOME", "/tmp",
-                        "--setenv", "TMPDIR", "/tmp", "--setenv", "CI", "1",
+                        "--dir", "/workspace"])
+        if source_read_only:
+            if output_dir is None or output_dir.is_symlink() or not output_dir.is_dir():
+                raise SandboxUnavailable("A separate writable output directory is required.")
+            output = output_dir.absolute()
+            if output == workspace or workspace in output.parents or output in workspace.parents:
+                raise SandboxUnavailable("Source snapshot and writable output must be separate.")
+            command.extend(["--ro-bind", str(workspace), "/workspace/src",
+                            "--bind", str(output), "/workspace/out", "--chdir", "/workspace/src"])
+        else:
+            command.extend(["--bind", str(workspace), "/workspace", "--chdir", "/workspace"])
+        command.extend(["--setenv", "HOME", "/tmp", "--setenv", "TMPDIR", "/tmp",
+                        "--setenv", "CI", "1", "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
+                        "--setenv", "CARGO_TARGET_DIR", "/workspace/out/target" if source_read_only else "/tmp/cargo-target",
+                        "--setenv", "GOCACHE", "/workspace/out/go-cache" if source_read_only else "/tmp/go-cache",
+                        "--setenv", "GOMODCACHE", "/tmp/go-mod-cache",
+                        "--setenv", "npm_config_cache", "/tmp/npm-cache",
                         "--setenv", "PATH", ("/opt/tomos-runtime/bin:/usr/local/bin:/usr/bin:/bin"
                                                    if profile else "/usr/local/bin:/usr/bin:/bin"),
                         "--setenv", "LANG", "C.UTF-8", "--"])
@@ -506,67 +523,173 @@ class SandboxRunner:
     def _audit_payload(record: dict) -> bytes:
         return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
+    def _audit_files(self):
+        segment_dir = self.audit_path.parent / "audit-segments"
+        segment_dir.mkdir(mode=0o700, exist_ok=True)
+        return sorted(segment_dir.glob("segment-*.jsonl")) + [self.audit_path]
+
+    def _anchor_audit_segment(self, segment: Path, key: bytes | None) -> None:
+        receipt = segment.with_suffix(segment.suffix + ".anchor.json")
+        endpoint = os.getenv("TOMOS_AUDIT_ANCHOR_URL", "").strip()
+        required = os.getenv("TOMOS_AUDIT_ANCHOR_REQUIRED", "0").lower() in {"1", "true", "yes"}
+        if not endpoint:
+            if required:
+                raise SandboxUnavailable("External audit anchoring is required but TOMOS_AUDIT_ANCHOR_URL is not configured.")
+            return
+        from urllib.parse import urlparse
+        parsed = urlparse(endpoint)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise SandboxUnavailable("Audit anchor endpoint must use HTTPS.")
+        try:
+            lines = segment.read_text(encoding="utf-8").splitlines()
+            records = [json.loads(line) for line in lines]
+            if not records:
+                return
+            integrity = [item.get("integrity", {}) for item in records]
+            payload = {
+                "format": "tomos-sandbox-audit-anchor-v1",
+                "segment": segment.name,
+                "sha256": hashlib.sha256(segment.read_bytes()).hexdigest(),
+                "bytes": segment.stat().st_size,
+                "records": len(records),
+                "first_mac": integrity[0].get("mac") if integrity else None,
+                "last_mac": integrity[-1].get("mac") if integrity else None,
+            }
+            body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            headers = {"Content-Type": "application/json", "Idempotency-Key": payload["sha256"]}
+            token = os.getenv("TOMOS_AUDIT_ANCHOR_TOKEN", "").strip()
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            from urllib.request import Request, urlopen
+            with urlopen(Request(endpoint, data=body, headers=headers, method="POST"), timeout=10) as response:
+                if response.status < 200 or response.status >= 300:
+                    raise OSError("Anchor service returned HTTP " + str(response.status))
+                confirmation = {"status": response.status, "anchored_at": time.time(),
+                                "sha256": payload["sha256"]}
+            temporary = receipt.with_suffix(receipt.suffix + ".tmp")
+            temporary.write_text(json.dumps(confirmation, sort_keys=True), encoding="utf-8")
+            temporary.chmod(0o600)
+            temporary.replace(receipt)
+        except Exception as exc:
+            if required:
+                raise SandboxUnavailable("External audit segment anchoring failed: " + str(exc)[:500]) from exc
+
+    @contextmanager
+    def _audit_lock(self):
+        lock_path = self.audit_path.with_name(self.audit_path.name + ".lock")
+        with lock_path.open("a+b") as lock_stream:
+            lock_path.chmod(0o600)
+            if os.name == "nt":
+                import msvcrt
+                lock_stream.seek(0, os.SEEK_END)
+                if lock_stream.tell() == 0:
+                    lock_stream.write(bytes([0]))
+                    lock_stream.flush()
+                lock_stream.seek(0)
+                msvcrt.locking(lock_stream.fileno(), msvcrt.LK_LOCK, 1)
+                try:
+                    yield
+                finally:
+                    lock_stream.seek(0)
+                    msvcrt.locking(lock_stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock_stream.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(lock_stream.fileno(), fcntl.LOCK_UN)
+
     def _audit(self, record: dict) -> None:
         try:
-            import fcntl
             key = self._audit_key()
-            with self.audit_path.open("a+", encoding="utf-8") as stream:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-                stream.seek(0)
-                previous_mac = ""
-                for line_number, line in enumerate(stream, start=1):
-                    try:
-                        existing = json.loads(line)
-                        integrity = existing.pop("integrity", None)
-                        if key is None:
-                            if integrity is not None:
-                                raise ValueError("Signed audit log requires its HMAC key.")
-                            continue
-                        if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
-                            raise ValueError("Unsigned or malformed record in signed audit log.")
-                        if integrity.get("prev") != previous_mac:
-                            raise ValueError("Sandbox audit hash chain is broken.")
-                        supplied_mac = integrity.get("mac")
-                        expected_mac = hmac.new(
-                            key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
+            segment_dir = self.audit_path.parent / "audit-segments"
+            segment_dir.mkdir(mode=0o700, exist_ok=True)
+            with self._audit_lock():
+                with self.audit_path.open("a+", encoding="utf-8") as stream:
+                    previous_mac = ""
+                    for audit_file in self._audit_files():
+                        with audit_file.open("r", encoding="utf-8") as source:
+                            for line_number, line in enumerate(source, start=1):
+                                try:
+                                    existing = json.loads(line)
+                                    integrity = existing.pop("integrity", None)
+                                    if key is None:
+                                        if integrity is not None:
+                                            raise ValueError("Signed audit log requires its HMAC key.")
+                                        continue
+                                    if not isinstance(integrity, dict) or integrity.get("alg") != "HMAC-SHA256":
+                                        raise ValueError("Unsigned or malformed record in signed audit log.")
+                                    if integrity.get("prev") != previous_mac:
+                                        raise ValueError("Sandbox audit hash chain is broken.")
+                                    supplied_mac = integrity.get("mac")
+                                    expected_mac = hmac.new(
+                                        key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(existing),
+                                        hashlib.sha256
+                                    ).hexdigest()
+                                    if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
+                                        raise ValueError("Sandbox audit record authentication failed.")
+                                    previous_mac = supplied_mac
+                                except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                                    raise SandboxUnavailable(
+                                        "Sandbox audit integrity verification failed at " +
+                                        audit_file.name + " line " + str(line_number) + "."
+                                    ) from exc
+                    # Verify the complete chain above before asking the remote service to anchor it.
+                    for old_segment in sorted(segment_dir.glob("segment-*.jsonl")):
+                        self._anchor_audit_segment(old_segment, key)
+                    signed_record = dict(record)
+                    if key is not None:
+                        mac = hmac.new(
+                            key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(signed_record),
                             hashlib.sha256
                         ).hexdigest()
-                        if not isinstance(supplied_mac, str) or not hmac.compare_digest(supplied_mac, expected_mac):
-                            raise ValueError("Sandbox audit record authentication failed.")
-                        previous_mac = supplied_mac
-                    except (ValueError, TypeError, json.JSONDecodeError) as exc:
-                        raise SandboxUnavailable(
-                            "Sandbox audit integrity verification failed at line " + str(line_number) + "."
-                        ) from exc
-                if key is not None:
-                    signed_record = dict(record)
-                    mac = hmac.new(
-                        key, previous_mac.encode("ascii") + bytes([10]) + self._audit_payload(signed_record),
-                        hashlib.sha256
-                    ).hexdigest()
-                    signed_record["integrity"] = {"alg": "HMAC-SHA256", "prev": previous_mac, "mac": mac}
-                    output = signed_record
-                else:
-                    output = record
-                stream.seek(0, os.SEEK_END)
-                stream.write(json.dumps(output, sort_keys=True) + "\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-                self.audit_path.chmod(0o600)
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                        signed_record["integrity"] = {"alg": "HMAC-SHA256", "prev": previous_mac, "mac": mac}
+                    stream.seek(0, os.SEEK_END)
+                    stream.write(json.dumps(signed_record, sort_keys=True) + "\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                    self.audit_path.chmod(0o600)
+                threshold = max(1024, int(os.getenv("TOMOS_AUDIT_ROTATE_BYTES", str(10 * 1024 * 1024))))
+                if self.audit_path.stat().st_size >= threshold:
+                    index = len(list(segment_dir.glob("segment-*.jsonl"))) + 1
+                    segment = segment_dir / ("segment-" + str(index).zfill(8) + "-" + uuid.uuid4().hex[:8] + ".jsonl")
+                    self.audit_path.replace(segment)
+                    self.audit_path.touch(mode=0o600)
+                    self.audit_path.chmod(0o600)
+                    self._anchor_audit_segment(segment, key)
         except SandboxUnavailable:
             raise
-        except (OSError, ImportError) as exc:
-            raise SandboxUnavailable("Could not write or verify the sandbox audit log.") from exc
+        except (OSError, ImportError, ValueError) as exc:
+            raise SandboxUnavailable("Could not write, rotate or verify the sandbox audit log.") from exc
 
     def run(self, argv: Sequence[str], workspace: Path, timeout: int = 300,
-            runtime: str | None = None, cancel_event=None, progress_callback=None) -> subprocess.CompletedProcess:
+            runtime: str | None = None, cancel_event=None, progress_callback=None,
+            source_read_only: bool = False, output_dir: Path | None = None) -> subprocess.CompletedProcess:
         state = self.status()
         if not state["ready"]:
             raise SandboxUnavailable("Sandbox unavailable: " + (state["reason"] or "runtime is unavailable."))
         if not 1 <= timeout <= 300:
             raise SandboxUnavailable("Sandbox timeout must be between 1 and 300 seconds.")
-        command = self._command(argv, workspace, runtime=runtime)
+        if platform.system() == "Windows":
+            if not source_read_only or output_dir is None:
+                raise SandboxUnavailable("Windows execution requires an immutable source snapshot and separate output directory.")
+            from app.windows_sandbox import WindowsSandboxRunner, WindowsSandboxUnavailable
+            self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace),
+                         "status": "started", "platform": "windows", "output_dir": str(output_dir)})
+            try:
+                result = WindowsSandboxRunner().run(argv, workspace, output_dir, timeout)
+                self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace),
+                             "status": "completed", "platform": "windows", "returncode": result.returncode,
+                             "output_dir": str(output_dir)})
+                return result
+            except WindowsSandboxUnavailable as exc:
+                self._audit({"timestamp": time.time(), "argv": list(argv), "workspace": str(workspace),
+                             "status": "failed", "platform": "windows", "error": str(exc)[:1000],
+                             "output_dir": str(output_dir)})
+                raise SandboxUnavailable(str(exc)) from exc
+        command = self._command(argv, workspace, runtime=runtime,
+                                source_read_only=source_read_only, output_dir=output_dir)
         seccomp = self._seccomp_filter()
         if seccomp is not None:
             marker = command.index("--")

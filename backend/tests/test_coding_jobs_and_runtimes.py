@@ -11,7 +11,7 @@ from app.coding_jobs import CodingJobManager
 class FakeSandbox:
     _runtime_root = None
 
-    def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+    def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None, source_read_only=False, output_dir=None):
         if progress_callback:
             progress_callback(1.2)
         if cancel_event and cancel_event.is_set():
@@ -42,6 +42,7 @@ def test_job_history_persists_completed_checks(tmp_path):
         time.sleep(0.01)
     assert job["status"] == "succeeded"
     assert job["stdout"] == "ok"
+    assert job["output_dir"] and Path(job["output_dir"]).is_dir()
     assert manager.history("workspace-1")[0]["id"] == job["id"]
 
 
@@ -150,7 +151,7 @@ def test_job_cancellation_stops_running_worker(tmp_path):
     import threading
 
     class SlowSandbox(FakeSandbox):
-        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None, source_read_only=False, output_dir=None):
             while not cancel_event.wait(0.01):
                 if progress_callback:
                     progress_callback(1.1)
@@ -200,7 +201,7 @@ def test_job_manager_limits_concurrency_and_one_job_per_workspace(tmp_path):
     release = threading.Event()
 
     class BlockingSandbox(FakeSandbox):
-        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None):
+        def run(self, command, root, timeout, runtime=None, cancel_event=None, progress_callback=None, source_read_only=False, output_dir=None):
             release.wait(2)
             return subprocess.CompletedProcess(command, 0, "done", "")
 
