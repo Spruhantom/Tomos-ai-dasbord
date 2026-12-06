@@ -12,7 +12,8 @@ A local-first, voice-first AI workspace for Linux desktop and the web. TomOS bri
 - **Workflows and agents:** visual sequential workflows, deterministic conditional branches, live execution traces, persistent agent profiles, specialist-agent handoffs and approved instruction-only skills.
 - **Memory Vault:** local SQLite notes with search, categories, tags, editing and export. AI-generated suggestions require approval; memory retrieval is optional and off by default.
 - **Coding Workspace:** connect GitHub repositories, inspect source, generate plans and proposed edits, approve patches per file, restore saved agent-session context, roll back, run allowlisted checks as cancellable background jobs with retry lineage, view persistent task history, review diffs, create branches and commits, and open pull requests.
-- **Sandbox hardening:** Linux bubblewrap isolation, optional cgroup v2 resource quotas, libseccomp syscall deny-list, and admin-provisioned curated executable profiles. Real-host integration tests run in CI when the runner permits user namespaces.
+- **Sandbox hardening:** opt-in Linux bubblewrap isolation, required libseccomp when enabled through the installer, optional cgroup v2 resource quotas, and admin-provisioned curated executable profiles. Real-host integration tests run in CI when the runner permits user namespaces.
+- **Supervised recovery:** inspect failed checks, propose reviewed recovery patches, approve verification runs separately, and stop after three failed verification attempts. Recovery state is persistent and covered by disposable-workspace tests.
 - **REA integration:** REA execution is currently disabled until its CLI/MCP workflow can be integrated and tested inside the same sandbox.
 
 ## Architecture
@@ -25,13 +26,13 @@ A local-first, voice-first AI workspace for Linux desktop and the web. TomOS bri
 
 ## Install on Linux
 
-On Ubuntu/Debian, Fedora/RHEL and Arch-based desktop Linux:
+On Ubuntu/Debian-family desktops (including Zorin OS), Fedora/RHEL and Arch-based desktop Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash
 ```
 
-The installer checks prerequisites (and supports a non-mutating `--check` preflight), clones or safely fast-forwards the repository in `~/.local/opt/tomos-ai-command-centre`, creates an isolated Python environment, installs the backend and Piper runtime, builds the frontend and configures per-user systemd services. It then starts the dashboard locally and requests the checksum-verified British English Piper voice download.
+The installer checks prerequisites (and supports a non-mutating `--check` preflight), optionally installs and enables the Linux bubblewrap/seccomp sandbox with `--enable-sandbox`, clones or safely fast-forwards the repository in `~/.local/opt/tomos-ai-command-centre`, creates an isolated Python environment, installs the backend and Piper runtime, builds the frontend and configures per-user systemd services. It then starts the dashboard locally and requests the checksum-verified British English Piper voice download.
 
 Open [http://127.0.0.1:4173](http://127.0.0.1:4173) after installation.
 
@@ -41,10 +42,11 @@ Options:
 - Install without automatically launching the dashboard: append `--no-launch` after `bash -s --`.
 - Check prerequisites without changing the system: append `--check` after `bash -s --`.
 - Update an existing clean checkout and exit: append `--upgrade-only` after `bash -s --`.
+- Install bubblewrap and libseccomp and explicitly enable the sandbox in the backend service: append `--enable-sandbox` after `bash -s --`. Normal installs leave sandbox execution disabled.
 
 Python 3.11+, Node.js 18+, npm, Git and a systemd user session are required for automatic service management. The application binds to localhost and is not exposed to the network by default. The installer uses `sudo` only when system prerequisites need installing.
 
-See the [complete Linux installation guide](docs/INSTALL_LINUX.md) for service management, paths and troubleshooting.
+See the [complete Linux installation guide](docs/INSTALL_LINUX.md) for service management, optional sandbox setup, paths and troubleshooting.
 
 ## Install on Windows
 

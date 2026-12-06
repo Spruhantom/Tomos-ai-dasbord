@@ -55,7 +55,7 @@ if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || !
   [[ "$CHECK_ONLY" -eq 0 ]] || fail "Prerequisites are missing. Install git, Python 3.11+, venv, Node.js 18+ and npm."
   command -v sudo >/dev/null 2>&1 || fail "Install git, Python 3.11+, venv, Node.js and npm first (sudo required for system packages)."
   case "$ID" in
-    ubuntu|debian|linuxmint|pop|neon|elementary)
+    ubuntu|debian|linuxmint|pop|neon|elementary|zorin)
       sudo apt-get update
       sudo apt-get install -y git python3 python3-venv python3-dev build-essential curl ca-certificates nodejs npm espeak-ng
       ;;
@@ -65,7 +65,7 @@ if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || !
     arch|manjaro|endeavouros|garuda)
       sudo pacman -S --needed --noconfirm git python python-pip base-devel curl ca-certificates nodejs npm espeak-ng
       ;;
-    *) fail "Unsupported distro: $ID. Supported: Ubuntu/Debian, Fedora/RHEL and Arch." ;;
+    *) fail "Unsupported distro: $ID. Supported: Ubuntu/Debian (including Zorin OS), Fedora/RHEL and Arch." ;;
   esac
 fi
 
@@ -101,7 +101,7 @@ if [[ "$ENABLE_SANDBOX" -eq 1 ]] && ! sandbox_runtime_ready; then
   command -v sudo >/dev/null 2>&1 || fail "sudo is required to install bubblewrap and libseccomp."
   log "Installing optional Linux sandbox prerequisites."
   case "$ID" in
-    ubuntu|debian|linuxmint|pop|neon|elementary)
+    ubuntu|debian|linuxmint|pop|neon|elementary|zorin)
       sudo apt-get update
       sudo apt-get install -y bubblewrap libseccomp2
       ;;
@@ -111,7 +111,7 @@ if [[ "$ENABLE_SANDBOX" -eq 1 ]] && ! sandbox_runtime_ready; then
     arch|manjaro|endeavouros|garuda)
       sudo pacman -S --needed --noconfirm bubblewrap libseccomp
       ;;
-    *) fail "Unsupported distro for sandbox prerequisites: $ID." ;;
+    *) fail "Unsupported distro for sandbox prerequisites: $ID. Supported: Ubuntu/Debian (including Zorin OS), Fedora/RHEL and Arch." ;;
   esac
 fi
 if [[ "$ENABLE_SANDBOX" -eq 1 ]]; then

@@ -8,6 +8,8 @@ trap 'rm -rf "$TMP"' EXIT
 bash -n "$INSTALLER"
 grep -q -- '--enable-sandbox' "$INSTALLER"
 grep -q "TOMOS_SECCOMP_REQUIRED=1" "$INSTALLER"
+grep -q "elementary|zorin)" "$INSTALLER"
+[[ "$(grep -c "elementary|zorin)" "$INSTALLER")" -eq 2 ]]
 bash "$INSTALLER" --help | grep -q -- "--enable-sandbox"
 bash "$INSTALLER" --help >/dev/null
 bash "$INSTALLER" --check
@@ -43,4 +45,4 @@ if TOMOS_INSTALL_DIR="$TMP/install" bash "$INSTALLER" --upgrade-only >/dev/null 
   exit 1
 fi
 
-echo "Linux installer syntax, prerequisite, CLI, opt-in sandbox configuration and upgrade smoke checks passed."
+echo "Linux installer syntax, Zorin OS package-family detection, prerequisite, CLI, opt-in sandbox configuration and upgrade smoke checks passed."
