@@ -372,3 +372,31 @@ def test_full_rootfs_rejects_manifest_tampering_after_signing(tmp_path, monkeypa
     runner = SandboxRunner(tmp_path / "data")
     with pytest.raises(SandboxUnavailable, match="signature is not trusted"):
         runner._runtime_profile("python")
+
+
+def test_coding_job_event_stream_uses_real_sse_line_breaks(monkeypatch):
+    import asyncio
+    from app import main
+
+    class FinishedJobManager:
+        def get(self, job_id):
+            return {
+                "id": job_id, "workspace_id": "workspace-1", "check_name": "pytest",
+                "status": "succeeded", "progress": "done", "created_at": 1.0,
+                "started_at": 1.0, "updated_at": 2.0, "finished_at": 2.0,
+                "stdout": "ok", "stderr": "", "error": None,
+            }
+
+    monkeypatch.setattr(main, "_coding_jobs", FinishedJobManager())
+    response = asyncio.run(main.coding_job_events("job-1"))
+
+    async def collect():
+        chunks = []
+        async for chunk in response.body_iterator:
+            chunks.append(chunk)
+        return "".join(chunks)
+
+    payload = asyncio.run(collect())
+    assert "event: update\ndata: " in payload
+    assert payload.endswith("\n\n")
+    assert "\\\\n" not in payload
