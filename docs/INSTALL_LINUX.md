@@ -6,7 +6,7 @@ Run this in a terminal as your normal desktop user:
 
     curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash
 
-The installer supports Ubuntu/Debian-family, Fedora/RHEL-family and Arch-family distributions. It requires Python 3.11+, Node.js 18+, npm, Git and a systemd user session. If system prerequisites are missing, it uses the distribution package manager through sudo. The application, Python environment, Node dependencies, services and data remain owned by your user. The sandbox remains disabled by default.
+The installer supports Ubuntu/Debian-family (including Zorin OS), Fedora/RHEL-family and Arch-family distributions. It requires Python 3.11+, Node.js 18+, npm, Git and a systemd user session. If system prerequisites are missing, it uses the distribution package manager through sudo. The application, Python environment, Node dependencies, services and data remain owned by your user. The sandbox remains disabled by default.
 
 ## What it does
 
@@ -26,7 +26,7 @@ Opt in to the Linux coding-check sandbox (installs bubblewrap and libseccomp, th
 
     curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --enable-sandbox
 
-This option is supported on Ubuntu/Debian, Fedora/RHEL and Arch-family distributions. It sets `TOMOS_SANDBOX_ENABLED=1`, `TOMOS_SECCOMP_ENABLED=1` and `TOMOS_SECCOMP_REQUIRED=1` in the user backend service. It does not enable cgroup enforcement or bypass the backend namespace probe. If user namespaces are unavailable or the sandbox cannot start, approved checks fail closed; there is no host-execution fallback. Review [Sandbox Security](SECURITY_SANDBOX.md) before enabling it. Use `--check --enable-sandbox` to verify that bubblewrap and libseccomp are installed without making changes.
+This option is supported on Ubuntu/Debian (including Zorin OS), Fedora/RHEL and Arch-family distributions. It sets `TOMOS_SANDBOX_ENABLED=1`, `TOMOS_SECCOMP_ENABLED=1` and `TOMOS_SECCOMP_REQUIRED=1` in the user backend service. It does not enable cgroup enforcement or bypass the backend namespace probe. If user namespaces are unavailable or the sandbox cannot start, approved checks fail closed; there is no host-execution fallback. Review [Sandbox Security](SECURITY_SANDBOX.md) before enabling it. Use `--check --enable-sandbox` to verify that bubblewrap and libseccomp are installed without making changes.
 
 Install without Piper:
 
