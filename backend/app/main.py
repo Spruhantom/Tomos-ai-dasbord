@@ -69,8 +69,34 @@ async def providers_status() -> dict:
                             "models": models, "error": None})
         except (ProviderError, LMStudioError) as exc:
             results.append({"id": provider_id, "name": names[provider_id], "connected": False,
-                            "models": [], "error": str(exc)})
-    return {"providers": results}
+                            "models": [], "error": str(exc), "error_type": type(exc).__name__})
+        except Exception as exc:
+            results.append({"id": provider_id, "name": names[provider_id], "connected": False,
+                            "models": [], "error": f"Provider health check failed: {exc}",
+                            "error_type": type(exc).__name__})
+    return {"providers": results, "checked_at": time.time()}
+
+
+@app.get("/api/models/local-health")
+async def local_model_health() -> dict:
+    """Summarise local provider availability and model storage health."""
+    provider_state = await providers_status()
+    root = model_manager.MODEL_ROOT
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        usage = shutil.disk_usage(root)
+        storage = {"path": str(root), "available": True, "free_bytes": usage.free,
+                   "total_bytes": usage.total}
+    except OSError as exc:
+        storage = {"path": str(root), "available": False, "error": str(exc)}
+    downloads = model_manager.list_downloads()
+    return {
+        "providers": provider_state["providers"],
+        "storage": storage,
+        "downloads": downloads,
+        "local_provider_ids": ["lm-studio", "ollama", "llama.cpp"],
+        "checked_at": time.time(),
+    }
 
 
 
