@@ -13,6 +13,7 @@ type AgentRun = { id: string; summary: string; steps: string[]; current_step: nu
 type AgentToolRequest = { id: string; check_name: string; rationale: string; status: string; job_id: string | null; inspection: { summary: string; findings: string[]; suggested_changes: string[]; next_action: string } | null; job?: CodingJob };
 type CodingJob = { id: string; attempt?: number; retry_of?: string | null; failure_code?: string | null; retryable?: number; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
 type Specialist = { role: string; result: string };
+type Recovery = { id: string; status: string; attempt_count: number; max_attempts: number; plan: Plan | null; backup_id: string | null; last_inspection: { summary: string } | null };
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(API + path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
   const payload = await response.json().catch(() => ({}));
@@ -40,6 +41,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [agentRun,setAgentRun]=useState<AgentRun|null>(null);
   const [toolRequest,setToolRequest]=useState<AgentToolRequest|null>(null);
   const [toolInspection,setToolInspection]=useState<AgentToolRequest['inspection']>(null);
+  const [recovery,setRecovery]=useState<Recovery|null>(null);
   const [toolRationale,setToolRationale]=useState('Verify the current implementation before proceeding.');
   const [approvedPaths,setApprovedPaths]=useState<string[]>([]);
   const [check,setCheck]=useState('npm run build');
@@ -73,16 +75,24 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     const sessionData=await request('/api/coding/workspaces/'+workspaceId+'/sessions?limit=20');
     setSessions(sessionData.sessions||[]);
     const runData=await request('/api/coding/workspaces/'+workspaceId+'/agent-runs?limit=10');
-    const activeRun=(runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||null;
+    const activeRun=(runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||(runData.runs||[])[0]||null;
     setAgentRun(activeRun);
     if(activeRun){
       const toolData=await request('/api/coding/agent-runs/'+activeRun.id+'/tool-requests/latest');
       setToolRequest(toolData.tool_request||null);
       setToolInspection(toolData.tool_request?.inspection||null);
-    }else{setToolRequest(null);setToolInspection(null);}
+      if(toolData.tool_request?.job)setJob(toolData.tool_request.job);
+      const recoveryData=await request('/api/coding/agent-runs/'+activeRun.id+'/recovery');
+      setRecovery(recoveryData.recovery||null);
+    }else{setToolRequest(null);setToolInspection(null);setRecovery(null);}
     if(activeRun?.status==='awaiting_approval'&&activeRun.current_plan_id){
       const stepData=await request('/api/coding/agent-runs/'+activeRun.id+'/step');
       setPlan(stepData.plan||null);
+    }else if(activeRun){ 
+      const recoveryData=await request('/api/coding/agent-runs/'+activeRun.id+'/recovery');
+      if(recoveryData.recovery?.status==='proposed'&&recoveryData.recovery.plan){
+        setRecovery(recoveryData.recovery);setPlan(recoveryData.recovery.plan);
+      }else{setRecovery(recoveryData.recovery||null);setPlan(null);}
     }else{setPlan(null);}
     setSessionId('');
   };
@@ -178,6 +188,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       const result=await request('/api/coding/agent-tool-requests/'+toolRequest.id+'/approve',{method:'POST',body:JSON.stringify({approved})});
       setToolRequest(result.tool_request);
       if(result.job)setJob(result.job);
+      if(agentRun){const latest=await request('/api/coding/agent-runs/'+agentRun.id+'/recovery');setRecovery(latest.recovery||null);}
       setNotice(approved?'Sandbox check approved and started.':'Sandbox check request rejected.');
     }catch(e){setNotice(e instanceof Error?e.message:'Could not process tool approval.');}
   };
@@ -187,8 +198,44 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     try{
       const result=await request('/api/coding/agent-tool-requests/'+toolRequest.id+'/inspect',{method:'POST'});
       setToolRequest(result.tool_request);setToolInspection(result.inspection);
+      setRecovery(result.recovery||recovery);
       setNotice('The agent inspected the sandbox output and proposed next steps. No files were changed.');
     }catch(e){setNotice(e instanceof Error?e.message:'Could not inspect sandbox result.');}
+    finally{setBusy(false);}
+  };
+  const proposeRecovery=async()=>{
+    if(!agentRun)return;
+    setBusy(true);setNotice('Analysing the inspected failure and preparing a focused patch…');
+    try{
+      const result=await request('/api/coding/agent-runs/'+agentRun.id+'/recovery/propose',{method:'POST'});
+      setRecovery(result.recovery);setPlan(result.plan);setApprovedPaths([]);
+      setNotice('Recovery patch proposed. Review every file and approve each file before applying.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not propose a recovery patch.');}
+    finally{setBusy(false);}
+  };
+  const applyRecovery=async()=>{
+    if(!recovery||!plan||!approvedPaths.length)return;
+    const allPaths=plan.edits.map(edit=>edit.path);
+    if(allPaths.some(path=>!approvedPaths.includes(path))){setNotice('Recovery requires review and approval of every proposed file.');return;}
+    if(!window.confirm('Apply the complete reviewed recovery patch? A rollback backup will be created. A separate approval will still be required to rerun tests.'))return;
+    setBusy(true);
+    try{
+      const result=await request('/api/coding/recoveries/'+recovery.id+'/apply',{method:'POST',body:JSON.stringify({approved:true,approved_paths:approvedPaths})});
+      setRecovery(result.recovery);setPlan(null);setApprovedPaths([]);
+      setOutput('Recovery patch applied: '+result.result.paths.join(', ')+'\\nRollback backup: '+result.result.backup_id);
+      setNotice('Fix applied. Request a separate test approval before verification can run.');
+      await refreshFiles();
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not apply recovery patch.');}
+    finally{setBusy(false);}
+  };
+  const requestRecoveryTest=async()=>{
+    if(!recovery)return;
+    setBusy(true);
+    try{
+      const result=await request('/api/coding/recoveries/'+recovery.id+'/test-request',{method:'POST',body:JSON.stringify({check,rationale:toolRationale})});
+      setToolRequest(result.tool_request);setRecovery(result.recovery);
+      setNotice('Verification request created. Approve the exact check before it runs.');
+    }catch(e){setNotice(e instanceof Error?e.message:'Could not request recovery verification.');}
     finally{setBusy(false);}
   };
   const collaborate=async()=>{
@@ -242,8 +289,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
       setOutput([job.stdout,job.stderr,job.error].filter(Boolean).join('\n'));
       void request('/api/coding/workspaces/'+workspaceId+'/jobs?limit=10')
         .then(history=>setJobHistory(history.jobs||[])).catch(()=>{});
-      if(agentRun)void request('/api/coding/agent-runs/'+agentRun.id+'/tool-requests/latest')
-        .then(data=>{setToolRequest(data.tool_request||null);setToolInspection(data.tool_request?.inspection||null);}).catch(()=>{});
+      if(agentRun){
+        void request('/api/coding/agent-runs/'+agentRun.id+'/tool-requests/latest')
+          .then(data=>{setToolRequest(data.tool_request||null);setToolInspection(data.tool_request?.inspection||null);}).catch(()=>{});
+        void request('/api/coding/agent-runs/'+agentRun.id+'/recovery')
+          .then(data=>setRecovery(data.recovery||null)).catch(()=>{});
+      }
       return;
     }
     let active=true;
@@ -316,8 +367,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
               <p>Ask to run an allowlisted test or build. Nothing executes until you approve the exact check.</p>
               <textarea value={toolRationale} onChange={e=>setToolRationale(e.target.value)} aria-label="Reason for sandbox check" placeholder="Why should this check run?"/>
               <div className="coding-agent-actions">
-                <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
-                <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
+                <button className="coding-secondary" disabled={busy||!['ready','completed'].includes(agentRun.status)||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
+                <button className="coding-secondary" disabled={busy||!['ready','completed'].includes(agentRun.status)||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
               </div>
               {toolRequest&&<div className="coding-agent-tool-status">
                 <b>{toolRequest.check_name} · {toolRequest.status.replaceAll('_',' ')}</b>
@@ -333,10 +384,21 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
                 {toolInspection.suggested_changes.length>0&&<><b>Suggested fixes</b><ul>{toolInspection.suggested_changes.map((item,i)=><li key={i}>{item}</li>)}</ul></>}
                 <small>Next: {toolInspection.next_action}</small>
               </div>}
+              {recovery&&<div className="coding-recovery-panel">
+                <b>Supervised failure recovery · {recovery.status.replaceAll('_',' ')}</b>
+                <p>Verification attempts: {recovery.attempt_count}/{recovery.max_attempts}. Every fix and every rerun requires a separate approval.</p>
+                {recovery.last_inspection&&<small>Latest result: {recovery.last_inspection.summary}</small>}
+                {recovery.status==='awaiting_test_approval'&&<button className="coding-primary" disabled={busy||recovery.attempt_count>=recovery.max_attempts} onClick={()=>void requestRecoveryTest()}>Request approval to rerun {check}</button>}
+                {recovery.status==='running'&&<small>Approved verification is running in the isolated sandbox.</small>}
+                {recovery.status==='completed'&&<small>Recovery verified successfully. Review the final diff before committing.</small>}
+                {recovery.status==='stopped'&&<small>Retry limit reached. Further changes require manual review.</small>}
+                {recovery.status==='failed_review'&&<button className="coding-secondary" disabled={busy||recovery.attempt_count>=recovery.max_attempts} onClick={()=>void proposeRecovery()}>Analyse failure and propose next fix</button>}
+              </div>}
+              {toolRequest?.status==='inspected'&&job&&['failed','interrupted'].includes(job.status)&&(!recovery||recovery.status==='completed'||recovery.status==='stopped')&&<button className="coding-secondary" disabled={busy} onClick={()=>void proposeRecovery()}>Analyse failure and propose recovery</button>}
             </div>
             <ol>{agentRun.steps.map((step,index)=><li key={index} className={index<agentRun.current_step?'completed':index===agentRun.current_step?'current':''}>{step}</li>)}</ol>{agentRun.status==='awaiting_approval'&&<small>Review and apply the current step's selected file changes before continuing.</small>}{agentRun.status==='completed'&&<small>All planned steps have been explicitly approved and completed. Run checks and review the final diff.</small>}</div>}
           {specialists.length>0&&<div className="coding-specialists"><h3>Specialist agent handoff</h3>{specialists.map(item=><details key={item.role} open><summary>{item.role}</summary><pre>{item.result}</pre></details>)}</div>}
-          {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary><label><input type="checkbox" checked={approvedPaths.includes(edit.path)} onChange={e=>setApprovedPaths(current=>e.target.checked?[...current,edit.path]:current.filter(path=>path!==edit.path))}/> {edit.is_new?'Create':'Edit'} · {edit.path}</label></summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy||!approvedPaths.length} onClick={()=>void applyPlan()}><ShieldCheck size={15}/> Apply {approvedPaths.length} approved file(s)</button></div>}
+          {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary><label><input type="checkbox" checked={approvedPaths.includes(edit.path)} onChange={e=>setApprovedPaths(current=>e.target.checked?[...current,edit.path]:current.filter(path=>path!==edit.path))}/> {edit.is_new?'Create':'Edit'} · {edit.path}</label></summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy||!approvedPaths.length||(recovery?.status==='proposed'&&approvedPaths.length!==plan.edits.length)} onClick={()=>void (recovery?.status==='proposed'?applyRecovery():applyPlan())}><ShieldCheck size={15}/> {recovery?.status==='proposed'?'Apply complete recovery patch':'Apply '+approvedPaths.length+' approved file(s)'}</button></div>}
         </div>
       </div>
       <div className="panel coding-tools"><div className="coding-section-title"><Wrench size={16}/><b>Development tools</b></div><div className="coding-tool-row"><select value={check} onChange={e=>setCheck(e.target.value)}>{['npm run build','npm test','pytest','python -m pytest','cargo test','go test ./...'].map(x=><option key={x}>{x}</option>)}</select><button onClick={()=>void runCheck()} disabled={busy||!sandbox?.ready||!!(job&&['queued','running','cancelling'].includes(job.status))}><Play size={14}/> Start background check</button><button onClick={()=>void review()} disabled={busy||!model}>AI code review</button></div>

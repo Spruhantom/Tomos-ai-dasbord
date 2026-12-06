@@ -54,6 +54,7 @@
 - [x] Generate one focused implementation plan per step and require successful, explicitly approved patch application before advancing
 - [x] Surface multi-step progress and next-step controls in the Coding Workspace UI
 - [x] Add supervised tool requests for allowlisted sandbox checks, with per-request approval/rejection, persistent evidence and model inspection of results
+- [x] Add bounded supervised failure recovery: analyse failed checks, persist proposed fixes, require complete patch approval and separate test approval, inspect reruns and stop after three failed verification attempts
 - [x] Linear visual workflow canvas with prompt, agent and output nodes
 - [x] Sequential workflow execution API using each agent's assigned model
 - [x] Agent profile creation, listing and deletion APIs
