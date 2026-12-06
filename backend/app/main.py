@@ -1016,7 +1016,10 @@ async def coding_plan(workspace_id: str, request: CodingPlanRequest) -> dict:
 
 @app.post("/api/coding/plans/{plan_id}/apply")
 async def coding_apply(plan_id: str, request: CodingApplyRequest) -> dict:
-    return _coding_call(lambda: _coding.apply_plan(plan_id, request.approved, request.approved_paths))
+    result = _coding_call(lambda: _coding.apply_plan(plan_id, request.approved, request.approved_paths))
+    if result.get("plan_completed"):
+        _coding_agent_runs.mark_applied(plan_id)
+    return result
 
 
 @app.post("/api/coding/workspaces/{workspace_id}/agent-runs", status_code=201)
@@ -1065,6 +1068,8 @@ async def coding_agent_generate_step(run_id: str) -> dict:
             run["workspace_id"], step_task, run["provider"], run["model"],
             run["paths"], get_provider(run["provider"]),
         )
+        if not plan.get("edits"):
+            raise HTTPException(status_code=422, detail="The model produced no file changes for this step. Refine the task or selected source files.")
         updated = _coding_job_call(lambda: _coding_agent_runs.set_plan(run_id, plan["id"]))
         return {"run": updated, "plan": plan}
     except CodingError as exc:
