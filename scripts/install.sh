@@ -8,7 +8,7 @@ WEB="http://127.0.0.1:4173"
 WITH_PIPER=1
 OPEN_APP=1
 CHECK_ONLY=0
-CHECK_UPGRADE=0
+UPGRADE_ONLY=0
 
 log(){ printf '[TomOS] %s\n' "$*"; }
 warn(){ printf '[TomOS] WARNING: %s\n' "$*" >&2; }
@@ -27,8 +27,8 @@ for arg in "$@"; do
     --no-piper) WITH_PIPER=0 ;;
     --no-launch) OPEN_APP=0 ;;
     --check) CHECK_ONLY=1 ;;
-    --check-upgrade) CHECK_UPGRADE=1 ;;
-    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check] [--check-upgrade]"; exit 0 ;;
+    --upgrade-only) UPGRADE_ONLY=1 ;;
+    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check] [--upgrade-only]"; exit 0 ;;
     *) fail "Unknown option: $arg" ;;
   esac
 done
@@ -39,11 +39,11 @@ command -v curl >/dev/null 2>&1 || fail "curl is required."
 [[ -r /etc/os-release ]] || fail "Cannot identify Linux distribution."
 . /etc/os-release
 
-if [[ "$CHECK_UPGRADE" -eq 1 ]]; then
-  [[ "$CHECK_ONLY" -eq 0 ]] || fail "Use either --check or --check-upgrade, not both."
+if [[ "$UPGRADE_ONLY" -eq 1 ]]; then
+  [[ "$CHECK_ONLY" -eq 0 ]] || fail "Use either --check or --upgrade-only, not both."
   command -v git >/dev/null 2>&1 || fail "git is required to test an upgrade."
   fast_forward_checkout
-  log "Fast-forward upgrade check passed."
+  log "Fast-forward upgrade completed."
   exit 0
 fi
 
