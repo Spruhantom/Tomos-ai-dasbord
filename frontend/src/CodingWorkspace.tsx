@@ -69,7 +69,12 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     const sessionData=await request('/api/coding/workspaces/'+workspaceId+'/sessions?limit=20');
     setSessions(sessionData.sessions||[]);
     const runData=await request('/api/coding/workspaces/'+workspaceId+'/agent-runs?limit=10');
-    setAgentRun((runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||null);
+    const activeRun=(runData.runs||[]).find((item:AgentRun)=>item.status!=='completed')||null;
+    setAgentRun(activeRun);
+    if(activeRun?.status==='awaiting_approval'&&activeRun.current_plan_id){
+      const stepData=await request('/api/coding/agent-runs/'+activeRun.id+'/step');
+      setPlan(stepData.plan||null);
+    }else{setPlan(null);}
     setSessionId('');
   };
   useEffect(()=>{void refresh().catch(e=>setNotice(e.message));},[]);
@@ -158,7 +163,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
         setNotice(advanced.run.status==='completed'?'Autonomous task completed. Review the Git diff and run the required checks.':'Step approved and completed. Generate the next step to continue.');
       }
       await refreshFiles();
-      setNotice(result.plan_completed?'All approved patches applied. Review the Git diff and run tests.':'Approved patches applied. Remaining files still require individual approval.');
+      if(!result.plan_completed||!agentRun||agentRun.current_plan_id!==plan.id){setNotice(result.plan_completed?'All approved patches applied. Review the Git diff and run tests.':'Approved patches applied. Remaining files still require individual approval.');}
     }catch(e){setNotice(e instanceof Error?e.message:'Could not apply plan.');}finally{setBusy(false);}
   };
   const runCheck=async()=>{
@@ -253,7 +258,7 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
           <textarea value={task} onChange={e=>setTask(e.target.value)} placeholder="Describe the bug or feature. Include expected behaviour and acceptance criteria…"/>
           <div className="coding-model-line">Model: <b>{selectedModel||'No model selected'}</b></div>
           <div className="coding-agent-actions"><button className="coding-primary" disabled={busy||!model} onClick={()=>void generatePlan()}><Sparkles size={15}/> {busy?'Working…':'Plan coding task'}</button><button className="coding-secondary" disabled={busy||!model} onClick={()=>void collaborate()}><ChevronRight size={15}/> Delegate to specialist agents</button></div>
-          <div className="coding-agent-actions"><button className="coding-secondary" disabled={busy||!model||!selectedPaths.length} onClick={()=>void startAgentRun()}><Sparkles size={15}/> Start multi-step run</button>{agentRun&&<button className="coding-primary" disabled={busy||agentRun.status==='completed'||agentRun.status==='awaiting_approval'} onClick={()=>void generateAgentStep()}><ChevronRight size={15}/> Generate next step</button>}</div>
+          <div className="coding-agent-actions"><button className="coding-secondary" disabled={busy||!model||!selectedPaths.length} onClick={()=>void startAgentRun()}><Sparkles size={15}/> Start multi-step run</button>{agentRun&&<button className="coding-primary" disabled={busy||agentRun.status==='completed'||(agentRun.status==='awaiting_approval'&&!!plan)} onClick={()=>void generateAgentStep()}><ChevronRight size={15}/> Generate next step</button>}</div>
           {agentRun&&<div className="coding-agent-run"><div><b>Autonomous task progress</b><span>{agentRun.completed_steps}/{agentRun.total_steps} steps · {agentRun.status.replaceAll('_',' ')}</span></div><p>{agentRun.summary}</p><ol>{agentRun.steps.map((step,index)=><li key={index} className={index<agentRun.current_step?'completed':index===agentRun.current_step?'current':''}>{step}</li>)}</ol>{agentRun.status==='awaiting_approval'&&<small>Review and apply the current step's selected file changes before continuing.</small>}{agentRun.status==='completed'&&<small>All planned steps have been explicitly approved and completed. Run checks and review the final diff.</small>}</div>}
           {specialists.length>0&&<div className="coding-specialists"><h3>Specialist agent handoff</h3>{specialists.map(item=><details key={item.role} open><summary>{item.role}</summary><pre>{item.result}</pre></details>)}</div>}
           {plan&&<div className="coding-plan"><h3>Proposed plan</h3><p>{plan.summary}</p><ol>{plan.steps.map((step,i)=><li key={i}>{step}</li>)}</ol><h4>Proposed file changes ({plan.edits.length})</h4>{plan.edits.map(edit=><details key={edit.path}><summary><label><input type="checkbox" checked={approvedPaths.includes(edit.path)} onChange={e=>setApprovedPaths(current=>e.target.checked?[...current,edit.path]:current.filter(path=>path!==edit.path))}/> {edit.is_new?'Create':'Edit'} · {edit.path}</label></summary><pre>{edit.content}</pre></details>)}<button className="coding-primary" disabled={busy||!approvedPaths.length} onClick={()=>void applyPlan()}><ShieldCheck size={15}/> Apply {approvedPaths.length} approved file(s)</button></div>}
