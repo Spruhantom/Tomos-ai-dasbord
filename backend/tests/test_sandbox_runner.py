@@ -336,4 +336,38 @@ def test_required_external_audit_anchor_fails_closed_on_rotation(tmp_path, monke
     runner = SandboxRunner(tmp_path)
     with pytest.raises(SandboxUnavailable, match="anchoring is required"):
         runner._audit({"event": "large", "payload": "x" * 1400})
-    assert list((tmp_path / "audit-segments").glob("segment-*.jsonl"))
+    assert not list((tmp_path / "audit-segments").glob("segment-*.jsonl"))
+    assert runner.audit_path.stat().st_size > 0
+
+
+def test_manual_audit_rotation_preserves_chain_and_starts_fresh_segment(tmp_path, monkeypatch):
+    import base64
+    import json
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"m" * 32).decode())
+    runner = SandboxRunner(tmp_path)
+    runner._audit({"event": "before-rotation"})
+    rotated = runner.rotate_audit_log()
+    assert rotated["rotated"] is True
+    segments = sorted((tmp_path / "audit-segments").glob("segment-*.jsonl"))
+    assert len(segments) == 1
+    first = json.loads(segments[0].read_text().splitlines()[-1])
+    assert runner.audit_path.read_text() == ""
+    runner._audit({"event": "after-rotation"})
+    next_record = json.loads(runner.audit_path.read_text().splitlines()[0])
+    assert next_record["integrity"]["prev"] == first["integrity"]["mac"]
+
+
+def test_old_audit_segments_are_not_reposted_on_every_append(tmp_path, monkeypatch):
+    import base64
+
+    monkeypatch.setenv("TOMOS_AUDIT_HMAC_KEY", base64.b64encode(b"z" * 32).decode())
+    runner = SandboxRunner(tmp_path)
+    calls = []
+    monkeypatch.setattr(runner, "_anchor_audit_segment", lambda segment, key: calls.append(segment.name))
+    runner._audit({"event": "one"})
+    runner.rotate_audit_log()
+    assert len(calls) == 1
+    runner._audit({"event": "two"})
+    runner._audit({"event": "three"})
+    assert len(calls) == 1
