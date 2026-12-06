@@ -7,7 +7,8 @@ type Hardware = { ram_gb: number; vram_gb: number | null; cpu_cores: number; gpu
 type Recommendation = { id: string; url: string; downloads: number; likes: number; parameters_b: number; quantisation: string; estimated_memory_gb: number; fit: string; score: number; gated: boolean };
 type ModelFile = { filename: string; size_bytes: number | null; sha256: string | null; download_url: string };
 type RuntimeStatus = { executable_available: boolean; executable?: string | null; running: boolean; ready: boolean; model_id?: string | null; filename?: string | null; model_path?: string | null; base_url: string; pid?: number | null; error?: string | null; install_hint: string };
-type DownloadRecord = { id: string; model_id: string; filename: string; status: string; downloaded_bytes?: number; total_bytes?: number | null; progress?: number | null; error?: string | null; path?: string; size_bytes?: number; resumable?: boolean };\ntype LocalHealth = { storage?: { available: boolean; free_bytes?: number; total_bytes?: number; error?: string }; checked_at?: number };
+type DownloadRecord = { id: string; model_id: string; filename: string; status: string; downloaded_bytes?: number; total_bytes?: number | null; progress?: number | null; error?: string | null; path?: string; size_bytes?: number; resumable?: boolean };
+type LocalHealth = { storage?: { available: boolean; free_bytes?: number; total_bytes?: number; error?: string }; checked_at?: number };
 const API = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
 
 export default function ModelsPanel() {
@@ -16,7 +17,8 @@ export default function ModelsPanel() {
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const [hardware,setHardware]=useState<Hardware>({ram_gb:8,vram_gb:null,cpu_cores:4,gpu_name:'Unknown GPU',cpu_name:'Unknown CPU',platform:navigator.platform||'Unknown'});
  const [hardwareScanned,setHardwareScanned]=useState(false),[recommendations,setRecommendations]=useState<Recommendation[]>([]),[scanBusy,setScanBusy]=useState(false),[scanError,setScanError]=useState(''),[scanNote,setScanNote]=useState('');
- const [runtime,setRuntime]=useState<RuntimeStatus|null>(null),[runtimeBusy,setRuntimeBusy]=useState(false),[runtimeError,setRuntimeError]=useState('');\n const [localHealth,setLocalHealth]=useState<LocalHealth|null>(null);
+ const [runtime,setRuntime]=useState<RuntimeStatus|null>(null),[runtimeBusy,setRuntimeBusy]=useState(false),[runtimeError,setRuntimeError]=useState('');
+ const [localHealth,setLocalHealth]=useState<LocalHealth|null>(null);
  const [expandedModel,setExpandedModel]=useState(''),[modelFiles,setModelFiles]=useState<Record<string,ModelFile[]>>({}),[fileBusy,setFileBusy]=useState(''),[fileError,setFileError]=useState(''),[downloads,setDownloads]=useState<DownloadRecord[]>([]);
  const scanHardware=()=>{
   const nav=navigator as Navigator & {deviceMemory?:number};
@@ -32,7 +34,8 @@ export default function ModelsPanel() {
   catch(e){setScanError(e instanceof Error?e.message:'Model search failed. Check your internet connection and try again.');}
   finally{setScanBusy(false);}
  };
- const refreshDownloads=async()=>{try{const response=await fetch(API+'/api/models/downloads');const payload=await response.json();if(response.ok)setDownloads(payload.downloads||[]);}catch{/* Keep last known download state visible during a transient connection error. */}};\n const refreshLocalHealth=async()=>{try{const response=await fetch(API+'/api/models/local-health');const payload=await response.json();if(response.ok)setLocalHealth(payload);}catch{/* Preserve the last successful health snapshot. */}};
+ const refreshDownloads=async()=>{try{const response=await fetch(API+'/api/models/downloads');const payload=await response.json();if(response.ok)setDownloads(payload.downloads||[]);}catch{/* Keep last known download state visible during a transient connection error. */}};
+ const refreshLocalHealth=async()=>{try{const response=await fetch(API+'/api/models/local-health');const payload=await response.json();if(response.ok)setLocalHealth(payload);}catch{/* Preserve the last successful health snapshot. */}};
  const refreshRuntime=async()=>{try{const response=await fetch(API+'/api/models/runtime');const payload=await response.json();if(response.ok)setRuntime(payload);}catch{/* Keep last known runtime state visible during transient backend errors. */}};
  const startLocalRuntime=async(item:DownloadRecord)=>{setRuntimeBusy(true);setRuntimeError('');try{const response=await fetch(API+'/api/models/runtime/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model_id:item.model_id,filename:item.filename})});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'Could not start llama.cpp.');setRuntime(payload);const providerResponse=await fetch(API+'/api/providers');const providerPayload=await providerResponse.json();if(providerResponse.ok){const local=(providerPayload.providers||[]).find((p:Provider)=>p.id==='llama.cpp'&&p.models.length);if(local){setProviders(providerPayload.providers);setSelected('llama.cpp::'+local.models[0].id);}}}catch(e){setRuntimeError(e instanceof Error?e.message:'Could not start the local model runtime.');await refreshRuntime();}finally{setRuntimeBusy(false);}};
  const stopLocalRuntime=async()=>{setRuntimeBusy(true);setRuntimeError('');try{const response=await fetch(API+'/api/models/runtime/stop',{method:'POST'});const payload=await response.json();if(!response.ok)throw new Error(payload.detail||'Could not stop llama.cpp.');setRuntime(payload);await refresh();}catch(e){setRuntimeError(e instanceof Error?e.message:'Could not stop the local model runtime.');}finally{setRuntimeBusy(false);}};
