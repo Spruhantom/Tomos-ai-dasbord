@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 import asyncio
 import json
 import time
+import shutil
 from app.model_recommender import recommend_huggingface_models
 from app import model_manager, llama_runtime, piper_tts
 
@@ -884,10 +885,12 @@ async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -
 
 # Agentic coding workspace. Repository commands are constrained and user-approved.
 from app.coding_workspace import CodingWorkspace, CodingError
-from app.coding_jobs import CodingJobManager\nfrom app.coding_sessions import CodingSessionStore
+from app.coding_jobs import CodingJobManager
+from app.coding_sessions import CodingSessionStore
 
 _coding = CodingWorkspace()
-_coding_jobs = CodingJobManager(_coding)\n_coding_sessions = CodingSessionStore()
+_coding_jobs = CodingJobManager(_coding)
+_coding_sessions = CodingSessionStore()
 
 
 class CodingConnectRequest(BaseModel):
