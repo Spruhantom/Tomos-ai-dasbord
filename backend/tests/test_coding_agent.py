@@ -17,8 +17,11 @@ def test_agent_run_advances_one_approved_step_at_a_time_and_survives_restart(tmp
     store.set_plan(run["id"], "plan-step-1")
     with pytest.raises(ValueError, match="approval"):
         store.complete_step(run["id"], "plan-step-1", False)
-    with pytest.raises(ValueError, match="does not match"):
+    with pytest.raises(ValueError, match="fully applied"):
+        store.complete_step(run["id"], "plan-step-1", True)
+    with pytest.raises(ValueError, match="fully applied"):
         store.complete_step(run["id"], "another-plan", True)
+    store.mark_applied("plan-step-1")
 
     restarted = CodingAgentRunStore(tmp_path)
     restored = restarted.get(run["id"])
@@ -31,8 +34,10 @@ def test_agent_run_advances_one_approved_step_at_a_time_and_survives_restart(tmp
     assert next_step["next_step"] == "Implement safe upgrade"
 
     restarted.set_plan(run["id"], "plan-step-2")
+    restarted.mark_applied("plan-step-2")
     restarted.complete_step(run["id"], "plan-step-2", True)
     restarted.set_plan(run["id"], "plan-step-3")
+    restarted.mark_applied("plan-step-3")
     finished = restarted.complete_step(run["id"], "plan-step-3", True)
     assert finished["status"] == "completed"
     assert finished["completed_steps"] == 3
