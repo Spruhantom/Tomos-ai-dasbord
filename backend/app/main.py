@@ -889,7 +889,7 @@ from app.coding_jobs import CodingJobManager, COMMANDS
 from app.coding_sessions import CodingSessionStore
 from app.coding_agent import CodingAgentRunStore
 from app.coding_agent_tools import CodingAgentToolStore
-from app.coding_recovery import CodingRecoveryStore, MAX_RECOVERY_ATTEMPTS
+from app.coding_recovery import CodingRecoveryStore
 
 _coding = CodingWorkspace()
 _coding_jobs = CodingJobManager(_coding)
@@ -1197,6 +1197,7 @@ async def coding_agent_approve_tool(request_id: str, request: CodingApprovalRequ
         return {"tool_request": item, "job": job}
     except Exception:
         _coding_agent_tools.mark_start_failed(request_id)
+        _coding_recoveries.reject_test(request_id)
         raise
 
 
