@@ -1,4 +1,6 @@
-import pytest\n\nfrom app.coding_workspace import CodingError, CodingWorkspace
+import pytest
+
+from app.coding_workspace import CodingError, CodingWorkspace
 
 
 def test_rejects_non_github_repository_urls(tmp_path, monkeypatch):
