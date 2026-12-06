@@ -137,6 +137,8 @@ class CodingRecoveryStore:
                 return None
             if job.get("status") == "succeeded":
                 status = "completed"
+            elif job.get("status") == "cancelled":
+                status = "cancelled"
             elif row["attempt_count"] >= row["max_attempts"]:
                 status = "stopped"
             else:
