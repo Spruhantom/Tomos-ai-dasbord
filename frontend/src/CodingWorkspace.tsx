@@ -8,7 +8,8 @@ type Edit = { path: string; content: string; is_new: boolean };
 type Plan = { id: string; summary: string; steps: string[]; edits: Edit[] };
 type ReaStatus = { available: boolean; execution_enabled?: boolean; node_version: string | null; npx_available: boolean; package: string; license: string; note: string };
 type SandboxStatus = { diagnostics?: { id: string; status: string; detail: string; action: string | null }[]; enabled: boolean; available: boolean; ready: boolean; platform: string; runtime: string | null; runtime_probe: string; network: string; reason: string | null; cgroup?: { configured: boolean; available: boolean; required: boolean; reason: string | null; controllers?: string[] }; seccomp?: { enabled: boolean; required: boolean; library_detected: boolean }; runtimes?: { configured: boolean; runtimes: { name: string; version: string; executables: string[] }[]; reason: string | null } };
-type CodingSession = { id: string; title: string; status: string; updated_at: number };\ntype CodingJob = { id: string; attempt?: number; retry_of?: string | null; failure_code?: string | null; retryable?: number; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
+type CodingSession = { id: string; title: string; status: string; updated_at: number };
+type CodingJob = { id: string; attempt?: number; retry_of?: string | null; failure_code?: string | null; retryable?: number; check_name: string; status: string; progress: string; stdout: string; stderr: string; error: string | null; created_at: number; started_at: number | null; finished_at: number | null };
 type Specialist = { role: string; result: string };
 const request = async (path: string, init?: RequestInit) => {
   const response = await fetch(API + path, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) } });
@@ -31,7 +32,10 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
   const [rea,setRea]=useState<ReaStatus|null>(null);
   const [sandbox,setSandbox]=useState<SandboxStatus|null>(null);
   const [job,setJob]=useState<CodingJob|null>(null);
-  const [jobHistory,setJobHistory]=useState<CodingJob[]>([]);\n  const [sessions,setSessions]=useState<CodingSession[]>([]);\n  const [sessionId,setSessionId]=useState('');\n  const [approvedPaths,setApprovedPaths]=useState<string[]>([]);
+  const [jobHistory,setJobHistory]=useState<CodingJob[]>([]);
+  const [sessions,setSessions]=useState<CodingSession[]>([]);
+  const [sessionId,setSessionId]=useState('');
+  const [approvedPaths,setApprovedPaths]=useState<string[]>([]);
   const [check,setCheck]=useState('npm run build');
   const [branch,setBranch]=useState('feature/tomos-ai-task');
   const [commitMessage,setCommitMessage]=useState('Implement coding workspace changes');
