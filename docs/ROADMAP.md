@@ -12,7 +12,7 @@
 - [x] Create responsive dashboard shell
 - [x] Add voice dictation using browser speech recognition where supported
 - [x] Add FastAPI health endpoint
-- [x] Add automated frontend build and backend API checks to CI
+- [x] Add automated frontend build and backend API checks to CI\n- [x] Add Linux installer smoke tests for syntax, help, prerequisite-only check and invalid options
 
 ## Milestone 2 — Real AI conversations
 - [x] LM Studio OpenAI-compatible adapter and endpoints
@@ -24,7 +24,7 @@
 - [x] Hardware-aware local LLM discovery: scan browser-visible PC specs, adjust RAM/VRAM and rank Hugging Face GGUF models
 - [x] Browse GGUF files in a selected Hugging Face repository
 - [x] Download GGUF files into the local model library with SHA-256 verification when upstream metadata provides it
-- [x] Show download progress, cancel active downloads, list installed model files and delete local files
+- [x] Show download progress, cancel active downloads, list installed model files and delete local files\n- [x] Preserve partial GGUF downloads across cancellation/restart and resume with HTTP byte-range validation\n- [x] Add local provider/storage health reporting and resumable download controls
 - [x] Start/stop a managed llama.cpp server for installed GGUF models and expose it as a streaming chat provider (host runtime installed separately)
 - [x] Streaming chat API and browser-persisted conversation history
 
@@ -102,16 +102,16 @@
 - [x] Connect and clone GitHub repositories into isolated local workspaces
 - [x] Browse and inspect source files with workspace path and symlink protections
 - [x] Generate structured coding plans and proposed file edits using the selected local or cloud model
-- [x] Require explicit approval before applying model-generated edits; create rollback backups
+- [x] Require explicit approval before applying model-generated edits; create rollback backups\n- [x] Add patch-based complete-file previews with independent per-file approval and pending unapproved edits
 - [x] Add allowlisted, user-approved build/test commands and AI diff review
 - [x] Add Git status, feature branch creation and selected-file commits
 - [x] Add GitHub push and pull-request creation using a backend-only GitHub token
 - [ ] Re-enable optional REA (Reverse Engineer Anything) analysis only after its CLI/MCP execution is integrated and tested inside the sandbox
-- [x] Add background coding-check jobs with live progress updates, cancellation and persistent SQLite history
-- [ ] Add resumable coding sessions that can safely continue interrupted agent tasks
+- [x] Add background coding-check jobs with live progress updates, cancellation and persistent SQLite history\n- [x] Record job heartbeats, failure categories, retry attempt numbers and retry lineage for interrupted-job recovery
+- [x] Persist resumable agent-session task context, selected files, event history and checkpoints for manual restoration after restart
 - [x] Add specialist-agent handoffs for research, architecture and QA/security review
 - [x] Add initial Linux bubblewrap sandbox for approved coding checks; fail closed when disabled or unavailable, with no network, workspace-only writes, resource limits and audit log
-- [x] Probe namespace support before reporting the sandbox as available; reject symlinked workspace paths
+- [x] Probe namespace support before reporting the sandbox as available; reject symlinked workspace paths\n- [x] Expose actionable Linux sandbox diagnostics for bubblewrap, namespaces, cgroup v2, seccomp and curated runtimes
 - [x] Preflight audit-log writability before starting an untrusted process
 - [x] Add optional delegated cgroup v2 per-execution memory, CPU and PID quotas; support mandatory cgroup mode
 - [x] Add opt-in real bubblewrap/seccomp integration tests to Linux CI (skips when runner namespace policy prevents execution)
