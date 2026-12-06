@@ -2,7 +2,7 @@
 
 A local-first, voice-first AI workspace for Linux desktop and the web. TomOS brings AI chat, local model management, voice tools, visual workflows, specialist agents, a private-by-default memory vault and an approval-based coding workspace into one dashboard.
 
-> **Project status:** Core dashboard features are implemented and maintained on `main`. Linux installation is available through the one-command installer. Some advanced capabilities remain on the roadmap; see [the development roadmap](docs/ROADMAP.md).
+> **Project status:** Core dashboard features are implemented and maintained on `main`. Linux installation is available through the one-command installer. Version 2 development is Linux-first; Windows support and Windows-specific development are paused. See [the Version 2 Linux roadmap](docs/V2_LINUX_ROADMAP.md).
 
 ## Features
 
@@ -44,20 +44,6 @@ Python 3.11+, Node.js 18+, npm, Git and a systemd user session are required for 
 
 See the [complete Linux installation guide](docs/INSTALL_LINUX.md) for service management, paths and troubleshooting.
 
-## Install on Windows
-
-On Windows 10/11, open PowerShell and run:
-
-```powershell
-$script = Join-Path $env:TEMP 'install-tomos-ai.ps1'
-Invoke-WebRequest -Uri 'https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install-windows.ps1' -OutFile $script
-powershell -NoProfile -ExecutionPolicy Bypass -File $script
-```
-
-The installer checks for Git, Python 3.11+ and Node.js 18+ (including npm), and uses Windows Package Manager when available to install missing prerequisites. It creates an isolated Python environment, installs backend dependencies, builds the frontend, and creates a desktop shortcut plus Start/Stop PowerShell scripts. The dashboard runs locally at [http://127.0.0.1:4173](http://127.0.0.1:4173), with the API on `127.0.0.1:8000`.
-
-Use `-NoPiper` to skip the optional Piper speech runtime and voice download, `-NoLaunch` to install without starting the dashboard, or `-SkipPrerequisiteInstall` to report missing tools rather than using winget. See [Windows installation](docs/INSTALL_WINDOWS.md) for details.
-
 ## Run from source
 
 ### Frontend
@@ -91,12 +77,17 @@ The Models & Providers page can start one local `llama-server` process for an in
 - AI-generated code is proposed for review and is not applied until approved. Backups are created before edits. Branch creation, commits, pushes and pull-request creation each require their own approval.
 - REA execution is temporarily disabled until it can be integrated and tested inside the sandbox.
 - The Memory Vault is local but is **not encrypted at rest** in this release. Memory context is not sent to a model unless retrieval is enabled for that chat.
-- Voice capture is user-initiated and requires browser microphone permission. Browser speech features vary by browser and operating system.
+- Voice capture is user-initiated and requires browser microphone permission. Browser speech features vary by browser.
 - Local model recommendations are estimates, not compatibility or performance guarantees. Review model provenance and licences before downloading.
+
+## Version 2 platform policy
+
+Version 2 development and release validation target Linux only. Windows installers, Windows CI, Windows sandbox work and Windows-specific application changes are paused. Existing Windows-related source and documentation are retained for reference but are not part of the V2 support promise. Do not add new Windows code or claim Windows compatibility until the platform is explicitly re-enabled.
 
 ## Documentation
 
 - [Linux installation, service management and troubleshooting](docs/INSTALL_LINUX.md)
+- [Version 2 Linux roadmap](docs/V2_LINUX_ROADMAP.md)
 - [AI providers, workflows and agents](docs/PROVIDERS.md)
 - [Local models and managed llama.cpp runtime](docs/LOCAL_MODELS.md)
 - [Offline Moonshine speech recognition](docs/OFFLINE_VOICE.md)
