@@ -6,7 +6,7 @@ Run this in a terminal as your normal desktop user:
 
     curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash
 
-The installer supports Ubuntu/Debian-family, Fedora/RHEL-family and Arch-family distributions. It requires Python 3.11+, Node.js 18+, npm, Git and a systemd user session. If system prerequisites are missing, it uses the distribution package manager through sudo. The application, Python environment, Node dependencies, services and data remain owned by your user.
+The installer supports Ubuntu/Debian-family, Fedora/RHEL-family and Arch-family distributions. It requires Python 3.11+, Node.js 18+, npm, Git and a systemd user session. If system prerequisites are missing, it uses the distribution package manager through sudo. The application, Python environment, Node dependencies, services and data remain owned by your user. The sandbox remains disabled by default.
 
 ## What it does
 
@@ -38,7 +38,7 @@ Update an existing clean checkout and exit after the fast-forward:
 
     curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --upgrade-only
 
-The upgrade-only mode uses the same fast-forward function as a normal install. It refuses to overwrite a checkout with local modifications. CI exercises a clean upgrade and verifies that a dirty checkout is rejected.
+The upgrade-only mode uses the same fast-forward function as a normal install. It refuses to overwrite a checkout with local modifications. CI exercises a clean upgrade and verifies that a dirty checkout is rejected. `--upgrade-only` only updates source; use a normal installer run with `--enable-sandbox` to provision or change sandbox service configuration.
 
 ## Service management
 
@@ -56,6 +56,6 @@ The upgrade-only mode uses the same fast-forward function as a normal install. I
 
 Both services bind to loopback only. The installer does not expose the dashboard or API to the LAN. Provider credentials and GitHub tokens should remain in the backend environment; do not put secrets into shell command lines or committed files.
 
-The installer does not install a local LLM runtime or download a large GGUF chat model. Configure a provider in the dashboard or install a trusted llama.cpp runtime separately. The Piper voice download is about 60 MB and can be retried from Voice Centre if the network is unavailable during setup.
+A normal install does not install bubblewrap or enable sandbox execution. The optional `--enable-sandbox` path installs bubblewrap and libseccomp and enables the Linux coding-check sandbox; actual namespace availability is verified by the backend at runtime.\n\nThe installer does not install a local LLM runtime or download a large GGUF chat model. Configure a provider in the dashboard or install a trusted llama.cpp runtime separately. The Piper voice download is about 60 MB and can be retried from Voice Centre if the network is unavailable during setup.
 
 To update later, run the same one-line command again. The installer only fast-forwards a clean existing checkout and refuses to overwrite local source changes.
