@@ -15,7 +15,8 @@ fail(){ printf '[TomOS] ERROR: %s\n' "$*" >&2; exit 1; }
 for arg in "$@"; do
   case "$arg" in
     --no-piper) WITH_PIPER=0 ;;
-    --no-launch) OPEN_APP=0 ;;\n    --check) CHECK_ONLY=1 ;;
+    --no-launch) OPEN_APP=0 ;;
+    --check) CHECK_ONLY=1 ;;
     -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check]"; exit 0 ;;
     *) fail "Unknown option: $arg" ;;
   esac
