@@ -151,6 +151,18 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
     try{const result=await request('/api/coding/agent-runs/'+agentRun.id+'/step',{method:'POST'});setAgentRun(result.run);setPlan(result.plan);setNotice('Step plan ready. Review every file and approve only the changes you want.');}
     catch(e){setNotice(e instanceof Error?e.message:'Could not generate agent step.');}finally{setBusy(false);}
   };
+  const suggestAgentTool=async()=>{
+    if(!agentRun)return;
+    setBusy(true);
+    try{
+      const result=await request('/api/coding/agent-runs/'+agentRun.id+'/tool-suggestion',{method:'POST'});
+      setToolRequest(result.tool_request);setToolInspection(null);
+      setToolRationale(result.tool_request.rationale);
+      setCheck(result.tool_request.check_name);
+      setNotice('The agent requested '+result.tool_request.check_name+'. Review and approve before it runs.');
+    }catch(e){setNotice(e instanceof Error?e.message:'The agent could not suggest a sandbox check.');}
+    finally{setBusy(false);}
+  };
   const requestAgentTool=async()=>{
     if(!agentRun)return;
     try{
@@ -303,7 +315,10 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
               <b>Supervised sandbox tools</b>
               <p>Ask to run an allowlisted test or build. Nothing executes until you approve the exact check.</p>
               <textarea value={toolRationale} onChange={e=>setToolRationale(e.target.value)} aria-label="Reason for sandbox check" placeholder="Why should this check run?"/>
-              <button className="coding-secondary" disabled={busy||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
+              <div className="coding-agent-actions">
+                <button className="coding-secondary" disabled={busy||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
+                <button className="coding-secondary" disabled={busy||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
+              </div>
               {toolRequest&&<div className="coding-agent-tool-status">
                 <b>{toolRequest.check_name} · {toolRequest.status.replaceAll('_',' ')}</b>
                 <small>{toolRequest.rationale}</small>
