@@ -13,7 +13,7 @@
 - [x] Add voice dictation using browser speech recognition where supported
 - [x] Add FastAPI health endpoint
 - [x] Add automated frontend build and backend API checks to CI
-- [x] Add Linux installer smoke tests for syntax, help, prerequisite-only check and invalid options
+- [x] Add Linux installer smoke tests for syntax, help, prerequisite-only check, invalid options, clean fast-forward upgrades and dirty-checkout rejection
 
 ## Milestone 2 — Real AI conversations
 - [x] LM Studio OpenAI-compatible adapter and endpoints

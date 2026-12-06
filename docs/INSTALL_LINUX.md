@@ -30,6 +30,16 @@ Install without automatically starting/opening the dashboard:
 
     curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --no-launch
 
+Check prerequisites without installing or changing the checkout:
+
+    curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --check
+
+Update an existing clean checkout and exit after the fast-forward:
+
+    curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --upgrade-only
+
+The upgrade-only mode uses the same fast-forward function as a normal install. It refuses to overwrite a checkout with local modifications. CI exercises a clean upgrade and verifies that a dirty checkout is rejected.
+
 ## Service management
 
     systemctl --user status tomos-ai-backend tomos-ai-frontend

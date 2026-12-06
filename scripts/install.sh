@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-APP_DIR="$HOME/.local/opt/tomos-ai-command-centre"
-DATA_DIR="$HOME/.local/share/tomos-ai-command-centre"
+APP_DIR="${TOMOS_INSTALL_DIR:-$HOME/.local/opt/tomos-ai-command-centre}"
+DATA_DIR="${TOMOS_DATA_DIR:-$HOME/.local/share/tomos-ai-command-centre}"
 API="http://127.0.0.1:8000"
 WEB="http://127.0.0.1:4173"
 WITH_PIPER=1
 OPEN_APP=1
 CHECK_ONLY=0
+UPGRADE_ONLY=0
 
 log(){ printf '[TomOS] %s\n' "$*"; }
 warn(){ printf '[TomOS] WARNING: %s\n' "$*" >&2; }
 fail(){ printf '[TomOS] ERROR: %s\n' "$*" >&2; exit 1; }
+
+
+fast_forward_checkout(){
+  [[ -d "$APP_DIR/.git" ]] || fail "No existing Git checkout found at $APP_DIR"
+  [[ -z "$(git -C "$APP_DIR" status --porcelain)" ]] || fail "Existing checkout has local changes: $APP_DIR"
+  git -C "$APP_DIR" fetch origin main
+  git -C "$APP_DIR" merge --ff-only FETCH_HEAD
+}
 
 for arg in "$@"; do
   case "$arg" in
     --no-piper) WITH_PIPER=0 ;;
     --no-launch) OPEN_APP=0 ;;
     --check) CHECK_ONLY=1 ;;
-    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check]"; exit 0 ;;
+    --upgrade-only) UPGRADE_ONLY=1 ;;
+    -h|--help) echo "Usage: install.sh [--no-piper] [--no-launch] [--check] [--upgrade-only]"; exit 0 ;;
     *) fail "Unknown option: $arg" ;;
   esac
 done
@@ -28,6 +38,14 @@ done
 command -v curl >/dev/null 2>&1 || fail "curl is required."
 [[ -r /etc/os-release ]] || fail "Cannot identify Linux distribution."
 . /etc/os-release
+
+if [[ "$UPGRADE_ONLY" -eq 1 ]]; then
+  [[ "$CHECK_ONLY" -eq 0 ]] || fail "Use either --check or --upgrade-only, not both."
+  command -v git >/dev/null 2>&1 || fail "git is required to test an upgrade."
+  fast_forward_checkout
+  log "Fast-forward upgrade completed."
+  exit 0
+fi
 
 if ! command -v git >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1 || ! python3 -m venv --help >/dev/null 2>&1 || ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1 || [[ "$(node --version 2>/dev/null | sed 's/^v//' | cut -d. -f1)" -lt 18 ]]; then
   [[ "$CHECK_ONLY" -eq 0 ]] || fail "Prerequisites are missing. Install git, Python 3.11+, venv, Node.js 18+ and npm."
@@ -64,8 +82,7 @@ mkdir -p "$HOME/.local/opt" "$DATA_DIR"
 if [[ -d "$APP_DIR/.git" ]]; then
   [[ -z "$(git -C "$APP_DIR" status --porcelain)" ]] || fail "Existing checkout has local changes: $APP_DIR"
   log "Updating existing checkout."
-  git -C "$APP_DIR" fetch --depth=1 origin main
-  git -C "$APP_DIR" merge --ff-only FETCH_HEAD
+  fast_forward_checkout
 elif [[ -e "$APP_DIR" ]]; then
   fail "$APP_DIR exists but is not a Git checkout."
 else
