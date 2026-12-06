@@ -399,4 +399,4 @@ def test_coding_job_event_stream_uses_real_sse_line_breaks(monkeypatch):
     payload = asyncio.run(collect())
     assert "event: update\ndata: " in payload
     assert payload.endswith("\n\n")
-    assert "\\\\n" not in payload
+    assert r"\\n" not in payload
