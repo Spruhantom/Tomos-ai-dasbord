@@ -26,7 +26,7 @@ A local-first, voice-first AI workspace for Linux desktop and the web. TomOS bri
 
 ## Install on Linux
 
-On Ubuntu/Debian, Fedora/RHEL and Arch-based desktop Linux:
+On Ubuntu/Debian-family desktops (including Zorin OS), Fedora/RHEL and Arch-based desktop Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash
