@@ -308,3 +308,14 @@
 .coding-plan details summary input{accent-color:var(--accent)}
 .local-model-health p{margin:8px 0;color:var(--text)}
 .local-model-health small{color:var(--muted)}
+
+
+/* Multi-step autonomous coding run progress */
+.coding-agent-run{margin-top:14px;padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.coding-agent-run>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.coding-agent-run>div span,.coding-agent-run small{color:var(--muted);font-size:12px}
+.coding-agent-run p{margin:8px 0;color:var(--text)}
+.coding-agent-run ol{display:grid;gap:8px;padding-left:24px}
+.coding-agent-run li{padding-left:4px;color:var(--muted)}
+.coding-agent-run li.current{color:var(--text);font-weight:700}
+.coding-agent-run li.completed{color:var(--success,#36a879);text-decoration:line-through}

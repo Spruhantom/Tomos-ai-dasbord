@@ -50,6 +50,10 @@
 - [ ] Voice command intent routing with confirmation for consequential actions
 
 ## Milestone 4 — Workflow and agents
+- [x] Add durable autonomous coding runs with bounded 2–8 step outlines and restart-safe progress
+- [x] Generate one focused implementation plan per step and require successful, explicitly approved patch application before advancing
+- [x] Surface multi-step progress and next-step controls in the Coding Workspace UI
+- [ ] Add supervised tool selection for approved sandbox checks, with per-command confirmation and evidence-linked results
 - [x] Linear visual workflow canvas with prompt, agent and output nodes
 - [x] Sequential workflow execution API using each agent's assigned model
 - [x] Agent profile creation, listing and deletion APIs

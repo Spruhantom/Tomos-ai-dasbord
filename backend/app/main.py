@@ -887,10 +887,12 @@ async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -
 from app.coding_workspace import CodingWorkspace, CodingError
 from app.coding_jobs import CodingJobManager
 from app.coding_sessions import CodingSessionStore
+from app.coding_agent import CodingAgentRunStore
 
 _coding = CodingWorkspace()
 _coding_jobs = CodingJobManager(_coding)
 _coding_sessions = CodingSessionStore()
+_coding_agent_runs = CodingAgentRunStore()
 
 
 class CodingConnectRequest(BaseModel):
@@ -914,6 +916,17 @@ class CodingApplyRequest(CodingApprovalRequest):
 
 class CodingSessionCreateRequest(BaseModel):
     title: str = Field(default="Coding session", max_length=160)
+
+class CodingAgentRunRequest(BaseModel):
+    task: str = Field(min_length=10, max_length=12000)
+    provider: Literal["lm-studio", "ollama", "openai", "llama.cpp"] = "lm-studio"
+    model: str = Field(min_length=1, max_length=256)
+    paths: list[str] = Field(default_factory=list, min_length=1, max_length=8)
+
+
+class CodingAgentCompleteStepRequest(CodingApprovalRequest):
+    plan_id: str = Field(min_length=1, max_length=80)
+
 
 
 class CodingSessionEventRequest(BaseModel):
@@ -1003,7 +1016,80 @@ async def coding_plan(workspace_id: str, request: CodingPlanRequest) -> dict:
 
 @app.post("/api/coding/plans/{plan_id}/apply")
 async def coding_apply(plan_id: str, request: CodingApplyRequest) -> dict:
-    return _coding_call(lambda: _coding.apply_plan(plan_id, request.approved, request.approved_paths))
+    result = _coding_call(lambda: _coding.apply_plan(plan_id, request.approved, request.approved_paths))
+    if result.get("plan_completed"):
+        _coding_agent_runs.mark_applied(plan_id)
+    return result
+
+
+@app.post("/api/coding/workspaces/{workspace_id}/agent-runs", status_code=201)
+async def coding_agent_start(workspace_id: str, request: CodingAgentRunRequest) -> dict:
+    _coding_call(lambda: _coding._get(workspace_id))
+    try:
+        outline = await _coding.outline(
+            workspace_id, request.task, request.provider, request.model,
+            request.paths, get_provider(request.provider),
+        )
+        run = _coding_job_call(lambda: _coding_agent_runs.create(
+            workspace_id, request.task, request.provider, request.model,
+            request.paths, outline["summary"], outline["steps"],
+        ))
+        return {"run": run}
+    except CodingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (ProviderError, LMStudioError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/coding/workspaces/{workspace_id}/agent-runs")
+async def coding_agent_list(workspace_id: str, limit: int = 20) -> dict:
+    _coding_call(lambda: _coding._get(workspace_id))
+    return {"runs": _coding_job_call(lambda: _coding_agent_runs.list(workspace_id, limit))}
+
+
+@app.get("/api/coding/agent-runs/{run_id}")
+async def coding_agent_get(run_id: str) -> dict:
+    return {"run": _coding_job_call(lambda: _coding_agent_runs.get(run_id))}
+
+
+@app.get("/api/coding/agent-runs/{run_id}/step")
+async def coding_agent_get_step(run_id: str) -> dict:
+    run = _coding_job_call(lambda: _coding_agent_runs.get(run_id))
+    plan = _coding.plans.get(run["current_plan_id"]) if run.get("current_plan_id") else None
+    return {"run": run, "plan": plan}
+
+
+@app.post("/api/coding/agent-runs/{run_id}/step")
+async def coding_agent_generate_step(run_id: str) -> dict:
+    run = _coding_job_call(lambda: _coding_agent_runs.get(run_id))
+    if run["status"] == "completed":
+        raise HTTPException(status_code=409, detail="This autonomous run is already complete.")
+    step_task = (
+        "Original task: " + run["task"] + "\n"
+        "Implement ONLY this current step (" + str(run["current_step"] + 1) + "/" +
+        str(run["total_steps"]) + "): " + run["next_step"] + "\n"
+        "Do not implement later steps. Return only the smallest safe file changes needed for this step."
+    )
+    try:
+        plan = await _coding.plan(
+            run["workspace_id"], step_task, run["provider"], run["model"],
+            run["paths"], get_provider(run["provider"]),
+        )
+        if not plan.get("edits"):
+            raise HTTPException(status_code=422, detail="The model produced no file changes for this step. Refine the task or selected source files.")
+        updated = _coding_job_call(lambda: _coding_agent_runs.set_plan(run_id, plan["id"]))
+        return {"run": updated, "plan": plan}
+    except CodingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except (ProviderError, LMStudioError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/coding/agent-runs/{run_id}/complete-step")
+async def coding_agent_complete_step(run_id: str, request: CodingAgentCompleteStepRequest) -> dict:
+    return {"run": _coding_job_call(lambda: _coding_agent_runs.complete_step(
+        run_id, request.plan_id, request.approved,
+    ))}
 
 
 @app.post("/api/coding/workspaces/{workspace_id}/sessions", status_code=201)
