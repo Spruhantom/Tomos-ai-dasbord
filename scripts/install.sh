@@ -21,7 +21,8 @@ fast_forward_checkout(){
   git -C "$APP_DIR" fetch origin main
   git -C "$APP_DIR" merge --ff-only FETCH_HEAD
 }
-\nfor arg in "$@"; do
+
+for arg in "$@"; do
   case "$arg" in
     --no-piper) WITH_PIPER=0 ;;
     --no-launch) OPEN_APP=0 ;;
