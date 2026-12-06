@@ -7,6 +7,7 @@ API="http://127.0.0.1:8000"
 WEB="http://127.0.0.1:4173"
 WITH_PIPER=1
 OPEN_APP=1
+CHECK_ONLY=0
 
 log(){ printf '[TomOS] %s\n' "$*"; }
 warn(){ printf '[TomOS] WARNING: %s\n' "$*" >&2; }
