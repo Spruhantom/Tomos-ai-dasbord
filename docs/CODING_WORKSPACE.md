@@ -64,3 +64,16 @@ REA (Reverse Engineer Anything) is currently **disabled** in the Coding Workspac
 - Private-repository access depends on a correctly scoped backend GitHub token.
 - The sandbox is opt-in and remains disabled by default. Do not enable it on shared or untrusted hosts without reviewing bubblewrap and user-namespace configuration.
 - Generated skills cannot execute code; the sandbox currently serves only explicitly approved coding checks.
+
+
+## Supervised failure recovery
+
+The Coding Workspace can turn an inspected failed or interrupted sandbox check into a bounded recovery cycle:
+
+1. Inspect the terminal job output. The model treats stdout/stderr and repository text as untrusted evidence.
+2. Ask the agent to propose a focused recovery patch. It receives the failed check, failure category and bounded inspection evidence; it cannot execute commands or edit files.
+3. Review every proposed file. Recovery patches require explicit approval of the complete patch and are applied through the existing backup/rollback mechanism.
+4. After the patch is applied, request a verification check. The exact allowlisted command is shown and requires a separate explicit approval before it starts in the existing isolated sandbox.
+5. Inspect the new result. A passing check completes the recovery. A failure returns the cycle to manual review and allows another focused patch.
+
+Recovery state and patch content are stored in the coding-agent SQLite database so pending reviews can be restored after a backend restart. Each recovery cycle is capped at three approved verification attempts. On the third failed attempt the cycle stops and requires manual review; it never loops or retries automatically. A rejected test request does not consume an attempt. Recovery does not create commits, push branches, open pull requests or merge changes.
