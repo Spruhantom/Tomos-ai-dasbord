@@ -28,7 +28,7 @@ def test_windows_runner_maps_linux_workspace_output_paths(tmp_path):
          "--config", "/workspace/src/vite.config.js"],
         source, output,
     )
-    assert mapped[-3:] == ["--outDir", str(output) + "/dist", "--config", str(source) + "/vite.config.js"]
+    assert mapped[-4:] == ["--outDir", str(output) + "/dist", "--config", str(source) + "/vite.config.js"]
 
 
 def test_windows_runner_rejects_nested_source_and_output(tmp_path, monkeypatch):
