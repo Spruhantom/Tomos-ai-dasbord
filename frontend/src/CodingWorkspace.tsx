@@ -316,8 +316,8 @@ export default function CodingWorkspacePanel({ selectedModel }: { selectedModel:
               <p>Ask to run an allowlisted test or build. Nothing executes until you approve the exact check.</p>
               <textarea value={toolRationale} onChange={e=>setToolRationale(e.target.value)} aria-label="Reason for sandbox check" placeholder="Why should this check run?"/>
               <div className="coding-agent-actions">
-                <button className="coding-secondary" disabled={busy||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
-                <button className="coding-secondary" disabled={busy||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
+                <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void suggestAgentTool()}>Ask agent to request a check</button>
+                <button className="coding-secondary" disabled={busy||agentRun.status!=='ready'||!sandbox?.ready||!!(toolRequest&&['pending','starting','approved'].includes(toolRequest.status))} onClick={()=>void requestAgentTool()}>Request {check}</button>
               </div>
               {toolRequest&&<div className="coding-agent-tool-status">
                 <b>{toolRequest.check_name} · {toolRequest.status.replaceAll('_',' ')}</b>
