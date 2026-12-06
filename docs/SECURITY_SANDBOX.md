@@ -32,6 +32,14 @@ The Windows restricted-token/Job Object backend is opt-in via TOMOS_WINDOWS_SAND
 
 ## Enablement
 
+On supported Ubuntu/Debian, Fedora/RHEL and Arch-family distributions, the TomOS Linux installer can install bubblewrap and libseccomp and enable the backend sandbox service explicitly:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Spruhantom/Tomos-ai-dasbord/main/scripts/install.sh | bash -s -- --enable-sandbox
+```
+
+This sets `TOMOS_SANDBOX_ENABLED=1`, `TOMOS_SECCOMP_ENABLED=1` and `TOMOS_SECCOMP_REQUIRED=1` for the user backend service. The normal installer does not enable the sandbox. The option does not enable delegated cgroup enforcement, and it cannot grant user-namespace support that the host kernel or distribution has disabled. The backend runtime probe remains authoritative; if it fails, checks are unavailable and never fall back to host execution. For manual deployments, install bubblewrap and libseccomp and configure the same environment variables yourself.
+
 On Linux, install bubblewrap and configure TOMOS_SANDBOX_ENABLED=1. For signed audit logs, configure TOMOS_AUDIT_HMAC_KEY and TOMOS_AUDIT_SIGNING_REQUIRED=1. For external anchoring, configure the HTTPS anchor URL and set TOMOS_AUDIT_ANCHOR_REQUIRED=1. On Windows, configure TOMOS_WINDOWS_SANDBOX_ENABLED=1 only after validating the service account and integrity-label permissions. Restart the backend after changing environment settings. Do not enable this on a shared or untrusted host without reviewing the host's user-namespace and bubblewrap configuration. On Windows, an opt-in backend creates a restricted token with administrative privileges disabled and low integrity, starts the process suspended, assigns it to a Job Object before resuming it, and applies process/job CPU and memory limits, an active-process cap, and kill-on-close. Source snapshots retain medium integrity (no-write-up); the separate output directory is labelled low integrity. Set `TOMOS_WINDOWS_SANDBOX_PATH` to an explicit path-separated list of trusted tool directories (for example, the directories containing the approved Python and Node installations); otherwise only the Windows system directory is searched. Linux-style `/workspace/src` and `/workspace/out` build paths are translated to the actual snapshot and output directories. Source and output directories must be separate and non-nested. Windows execution also uses the shared chained/rotated audit log. This is defence in depth, not an AppContainer or VM: Windows network isolation is not implemented, host-profile visibility is not equivalent to a filesystem namespace, and CreateProcessAsUser may require service privileges. Do not use this backend for arbitrary generated skills or hostile multi-tenant workloads. macOS remains unavailable.
 
 ## Known limitations and next hardening
