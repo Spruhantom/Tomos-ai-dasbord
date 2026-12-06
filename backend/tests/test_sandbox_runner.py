@@ -412,3 +412,17 @@ def test_source_snapshot_requires_non_nested_destinations(tmp_path):
     source.mkdir()
     with pytest.raises(ValueError, match="non-nested"):
         create_source_snapshot(source, source / "snapshot", tmp_path / "output")
+
+
+def test_sandbox_status_includes_actionable_linux_diagnostics(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_SANDBOX_ENABLED", "1")
+    monkeypatch.setenv("TOMOS_SECCOMP_ENABLED", "1")
+    monkeypatch.setenv("TOMOS_SECCOMP_REQUIRED", "0")
+    runner = SandboxRunner(tmp_path)
+    runner._bwrap = "/usr/bin/bwrap"
+    monkeypatch.setattr(runner, "_probe_runtime", lambda: True)
+    status = runner.status()
+    checks = {item["id"]: item for item in status["diagnostics"]}
+    assert {"bubblewrap", "namespaces", "sandbox_enabled", "cgroup_v2", "seccomp", "runtime_catalog"} <= checks.keys()
+    assert checks["namespaces"]["status"] == "ok"
+    assert all("detail" in item and "action" in item for item in checks.values())
