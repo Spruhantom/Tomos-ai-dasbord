@@ -371,3 +371,44 @@ def test_old_audit_segments_are_not_reposted_on_every_append(tmp_path, monkeypat
     runner._audit({"event": "two"})
     runner._audit({"event": "three"})
     assert len(calls) == 1
+
+
+def test_source_snapshot_enforces_actual_copy_size_limit(tmp_path, monkeypatch):
+    from app.source_snapshot import create_source_snapshot
+
+    source = tmp_path / "repo"
+    source.mkdir()
+    (source / "large.bin").write_bytes(b"12345")
+    monkeypatch.setenv("TOMOS_SOURCE_SNAPSHOT_MAX_BYTES", "4")
+    with pytest.raises(ValueError, match="size limit"):
+        create_source_snapshot(source, tmp_path / "artifacts" / "source",
+                               tmp_path / "artifacts" / "output")
+    assert not (tmp_path / "artifacts" / "source").exists()
+    assert not (tmp_path / "artifacts" / "output").exists()
+
+
+def test_source_snapshot_rejects_hard_links(tmp_path):
+    import os
+    from app.source_snapshot import create_source_snapshot
+
+    source = tmp_path / "repo"
+    source.mkdir()
+    original = source / "file.txt"
+    original.write_text("shared", encoding="utf-8")
+    alias = source / "alias.txt"
+    try:
+        os.link(original, alias)
+    except (OSError, NotImplementedError):
+        pytest.skip("Hard links are unavailable on this test filesystem.")
+    with pytest.raises(ValueError, match="hard links"):
+        create_source_snapshot(source, tmp_path / "artifacts" / "source",
+                               tmp_path / "artifacts" / "output")
+
+
+def test_source_snapshot_requires_non_nested_destinations(tmp_path):
+    from app.source_snapshot import create_source_snapshot
+
+    source = tmp_path / "repo"
+    source.mkdir()
+    with pytest.raises(ValueError, match="non-nested"):
+        create_source_snapshot(source, source / "snapshot", tmp_path / "output")
