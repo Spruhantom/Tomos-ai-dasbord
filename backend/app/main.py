@@ -858,10 +858,10 @@ async def stream_saved_workflow(workflow_id: str, request: WorkflowRunRequest) -
 
 # Agentic coding workspace. Repository commands are constrained and user-approved.
 from app.coding_workspace import CodingWorkspace, CodingError
-from app.coding_jobs import CodingJobManager
+from app.coding_jobs import CodingJobManager\nfrom app.coding_sessions import CodingSessionStore
 
 _coding = CodingWorkspace()
-_coding_jobs = CodingJobManager(_coding)
+_coding_jobs = CodingJobManager(_coding)\n_coding_sessions = CodingSessionStore()
 
 
 class CodingConnectRequest(BaseModel):
@@ -877,6 +877,23 @@ class CodingPlanRequest(BaseModel):
 
 class CodingApprovalRequest(BaseModel):
     approved: bool = False
+
+
+class CodingApplyRequest(CodingApprovalRequest):
+    approved_paths: list[str] | None = Field(default=None, max_length=6)
+
+
+class CodingSessionCreateRequest(BaseModel):
+    title: str = Field(default="Coding session", max_length=160)
+
+
+class CodingSessionEventRequest(BaseModel):
+    role: Literal["system", "user", "assistant", "tool"]
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class CodingSessionCheckpointRequest(BaseModel):
+    checkpoint: dict
 
 
 class CodingBranchRequest(CodingApprovalRequest):
@@ -956,8 +973,40 @@ async def coding_plan(workspace_id: str, request: CodingPlanRequest) -> dict:
 
 
 @app.post("/api/coding/plans/{plan_id}/apply")
-async def coding_apply(plan_id: str, request: CodingApprovalRequest) -> dict:
-    return _coding_call(lambda: _coding.apply_plan(plan_id, request.approved))
+async def coding_apply(plan_id: str, request: CodingApplyRequest) -> dict:
+    return _coding_call(lambda: _coding.apply_plan(plan_id, request.approved, request.approved_paths))
+
+
+@app.post("/api/coding/workspaces/{workspace_id}/sessions", status_code=201)
+async def coding_create_session(workspace_id: str, request: CodingSessionCreateRequest) -> dict:
+    _coding_call(lambda: _coding._get(workspace_id))
+    return _coding_job_call(lambda: _coding_sessions.create(workspace_id, request.title))
+
+
+@app.get("/api/coding/workspaces/{workspace_id}/sessions")
+async def coding_list_sessions(workspace_id: str, limit: int = 20) -> dict:
+    _coding_call(lambda: _coding._get(workspace_id))
+    return {"sessions": _coding_job_call(lambda: _coding_sessions.list(workspace_id, limit))}
+
+
+@app.get("/api/coding/sessions/{session_id}")
+async def coding_get_session(session_id: str) -> dict:
+    return _coding_job_call(lambda: _coding_sessions.get(session_id))
+
+
+@app.post("/api/coding/sessions/{session_id}/events")
+async def coding_add_session_event(session_id: str, request: CodingSessionEventRequest) -> dict:
+    return _coding_job_call(lambda: _coding_sessions.add_event(session_id, request.role, request.content))
+
+
+@app.put("/api/coding/sessions/{session_id}/checkpoint")
+async def coding_checkpoint_session(session_id: str, request: CodingSessionCheckpointRequest) -> dict:
+    return _coding_job_call(lambda: _coding_sessions.checkpoint(session_id, request.checkpoint))
+
+
+@app.post("/api/coding/sessions/{session_id}/close")
+async def coding_close_session(session_id: str) -> dict:
+    return _coding_job_call(lambda: _coding_sessions.close(session_id))
 
 
 @app.post("/api/coding/workspaces/{workspace_id}/rollback/{backup_id}")
