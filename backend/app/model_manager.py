@@ -70,11 +70,19 @@ async def _download_file(download_id: str, model_id: str, filename: str, expecte
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=20.0), follow_redirects=True) as client:
             async with client.stream("GET", f"{HF_RESOLVE}/{model_id}/resolve/main/{filename}", headers=headers) as response:
                 response.raise_for_status()
+                if existing and response.status_code == 416:
+                    partial.unlink(missing_ok=True)
+                    raise ValueError("The saved resume offset was rejected; the partial file was reset. Retry the download.")
                 append = bool(existing and response.status_code == 206)
                 if existing and response.status_code == 200:
                     existing = 0
                 elif existing and response.status_code != 206:
                     raise ValueError("The model host did not honour the resume request; retry the download.")
+                if append:
+                    content_range = response.headers.get("content-range", "")
+                    match = re.fullmatch(r"bytes (\\d+)-(\\d+)/(\\d+|\\*)", content_range)
+                    if not match or int(match.group(1)) != existing:
+                        raise ValueError("The model host returned an invalid byte range; the partial file was not modified.")
                 total_header = int(response.headers.get("content-length", "0") or 0)
                 total = total_header + existing if append and total_header else total_header or None
                 if total and total > MAX_MODEL_BYTES:
