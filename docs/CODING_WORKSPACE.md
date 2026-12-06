@@ -17,6 +17,9 @@ This feature is part of the core TomOS product, not a paid add-on or optional ex
 - Run a fixed set of approved project checks.
 - Ask the selected model to review the current Git diff.
 - Use specialist-agent handoffs for research, architecture and QA/security review.
+- Create persistent multi-step autonomous task runs with a bounded 2–8 step outline, saved progress and one focused implementation plan per step.
+- Advance an agent run only after its current step's generated file changes have been applied through the explicit approval endpoint; each step retains the existing per-file approval and rollback controls.
+- Restore in-progress agent-run state after a backend restart. If a generated plan is lost on restart, regenerate the current step rather than silently replaying changes.
 - Display the sandbox readiness and execution boundary in the Coding Workspace.
 - Run approved checks as background jobs with live progress, cancellation and persistent recent-task history. Heartbeats and failure categories make interrupted work easier to diagnose and retry. Admission is limited to one active check per workspace and two active checks across the backend.
 - Stream job-state changes through the coding-job events API; interrupted tasks are retained in history after a backend restart. Job records include heartbeat timestamps, retry lineage, attempt numbers and failure categories so a user can decide whether to retry.
@@ -48,11 +51,11 @@ REA (Reverse Engineer Anything) is currently **disabled** in the Coding Workspac
 
 ## Known limitations
 
-- Coding plans are currently generated in bounded model requests, not an unrestricted long-running autonomous tool loop.
+- Autonomous coding is supervised and step-based, not an unrestricted long-running tool loop: the model outlines 2–8 steps, generates one step plan at a time, and waits for per-file approval and successful application before progressing. The user explicitly requests generation of each next step.
 - Specialist handoffs are available for research, architecture and QA/security review. Approved checks now run as cancellable background jobs with live status/progress, SSE updates and persistent SQLite history; interrupted jobs are not automatically resumed after a restart.
 - The sandbox is an initial Linux containment layer, not a formally verified security boundary. It includes an optional libseccomp deny-list and optional delegated cgroup v2 quotas. Full rootfs profiles are supported, but curated image creation, provenance and signing still need a maintained pipeline. `RLIMIT_NPROC` is a per-UID limit and is not a strong per-job process quota.
 - File browsing is intentionally bounded and excludes common dependency/build directories.
-- The current UI presents complete-file proposals with per-file approval; per-hunk diff approval and conflict-aware rollback are still planned.
+- The current UI presents complete-file proposals with per-file approval; per-hunk diff approval and conflict-aware rollback are still planned. Autonomous runs do not execute arbitrary commands or commit, push, open pull requests or merge on their own.
 - Rollback restores the files changed by the selected plan; it does not reverse unrelated user edits, commits or external side effects.
 - Private-repository access depends on a correctly scoped backend GitHub token.
 - The sandbox is opt-in and remains disabled by default. Do not enable it on shared or untrusted hosts without reviewing bubblewrap and user-namespace configuration.
