@@ -66,7 +66,7 @@ class CodingAgentRunStore:
     def create(self, workspace_id: str, task: str, provider: str, model: str,
                paths: list[str], summary: str, steps: list[str]) -> dict:
         if not isinstance(steps, list) or not 1 <= len(steps) <= 8:
-            raise ValueError("An autonomous run requires between one and eight steps.")
+            raise ValueError("An autonomous run requires one to eight steps.")
         clean_steps = [" ".join(str(step).split())[:500] for step in steps]
         if any(not step for step in clean_steps):
             raise ValueError("Agent steps cannot be empty.")
