@@ -1115,7 +1115,7 @@ async def coding_agent_complete_step(run_id: str, request: CodingAgentCompleteSt
 @app.post("/api/coding/agent-runs/{run_id}/tool-suggestion", status_code=201)
 async def coding_agent_suggest_tool(run_id: str) -> dict:
     run = _coding_job_call(lambda: _coding_agent_runs.get(run_id))
-    if run["status"] != "ready":
+    if run["status"] not in {"ready", "completed"}:
         raise HTTPException(status_code=409, detail="Complete and approve the current coding step before requesting a sandbox tool.")
     system = (
         "Choose at most one useful verification command for the current coding task. "
@@ -1271,7 +1271,7 @@ async def coding_agent_latest_recovery(run_id: str) -> dict:
 @app.post("/api/coding/agent-runs/{run_id}/recovery/propose", status_code=201)
 async def coding_agent_propose_recovery(run_id: str) -> dict:
     run = _coding_job_call(lambda: _coding_agent_runs.get(run_id))
-    if run["status"] != "ready":
+    if run["status"] not in {"ready", "completed"}:
         raise HTTPException(status_code=409, detail="Complete the current coding step before recovering a failed check.")
     source = _coding_agent_tools.latest(run_id)
     if not source or source.get("status") != "inspected":
