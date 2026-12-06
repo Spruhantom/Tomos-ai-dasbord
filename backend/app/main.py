@@ -1188,6 +1188,8 @@ async def coding_agent_approve_tool(request_id: str, request: CodingApprovalRequ
 @app.post("/api/coding/agent-tool-requests/{request_id}/inspect")
 async def coding_agent_inspect_tool(request_id: str) -> dict:
     item = _coding_job_call(lambda: _coding_agent_tools.get(request_id))
+    if item.get("status") == "inspected":
+        return {"tool_request": item, "inspection": item.get("inspection")}
     if not item.get("job_id"):
         raise HTTPException(status_code=409, detail="Approve and start this tool request before inspection.")
     job = _coding_job_call(lambda: _coding_jobs.get(item["job_id"]))
