@@ -42,6 +42,7 @@ class CodingAgentToolStore:
         if not clean or len(clean) > 1000:
             raise ValueError("Provide a concise reason for this sandbox check (1–1000 characters).")
         with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             active = db.execute(
                 "SELECT id FROM coding_agent_tool_requests WHERE run_id=? AND status IN ('pending','starting','approved')",
                 (run["id"],),
@@ -119,5 +120,9 @@ class CodingAgentToolStore:
         return self.get(request_id)
 
     def latest_inspection(self, run_id: str):
-        item = self.latest(run_id)
-        return item.get("inspection") if item else None
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT inspection FROM coding_agent_tool_requests WHERE run_id=? AND inspection IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+                (run_id,),
+            ).fetchone()
+        return json.loads(row["inspection"]) if row else None
