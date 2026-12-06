@@ -1,4 +1,4 @@
-from app.coding_workspace import CodingError, CodingWorkspace
+import pytest\n\nfrom app.coding_workspace import CodingError, CodingWorkspace
 
 
 def test_rejects_non_github_repository_urls(tmp_path, monkeypatch):
@@ -90,3 +90,28 @@ def test_rea_execution_is_disabled_until_sandbox_integration(tmp_path, monkeypat
         assert "sandbox" in str(exc).lower()
     else:
         raise AssertionError("REA must remain disabled until sandboxed")
+
+
+def test_plan_application_requires_per_file_selection_and_keeps_unapproved_edits(tmp_path, monkeypatch):
+    monkeypatch.setenv("TOMOS_DATA_DIR", str(tmp_path))
+    manager = CodingWorkspace()
+    root = manager.root / "sample"
+    root.mkdir()
+    (root / "one.py").write_text("old one")
+    (root / "two.py").write_text("old two")
+    manager.items["sample"] = {"id": "sample", "name": "owner/repo", "url": "https://github.com/owner/repo"}
+    manager.plans["plan-1"] = {
+        "id": "plan-1", "workspace_id": "sample",
+        "edits": [
+            {"path": "one.py", "content": "new one", "is_new": False},
+            {"path": "two.py", "content": "new two", "is_new": False},
+        ],
+    }
+
+    result = manager.apply_plan("plan-1", True, ["one.py"])
+    assert result["paths"] == ["one.py"]
+    assert result["remaining_paths"] == ["two.py"]
+    assert (root / "one.py").read_text() == "new one"
+    assert (root / "two.py").read_text() == "old two"
+    with pytest.raises(CodingError, match="not part"):
+        manager.apply_plan("plan-1", True, ["../outside"])
