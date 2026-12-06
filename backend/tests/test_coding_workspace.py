@@ -117,3 +117,57 @@ def test_plan_application_requires_per_file_selection_and_keeps_unapproved_edits
     assert (root / "two.py").read_text() == "old two"
     with pytest.raises(CodingError, match="not part"):
         manager.apply_plan("plan-1", True, ["../outside"])
+
+
+
+def test_agent_outline_is_bounded_and_does_not_edit_workspace(tmp_path, monkeypatch):
+    import asyncio
+    import json
+
+    monkeypatch.setenv("TOMOS_DATA_DIR", str(tmp_path))
+    manager = CodingWorkspace()
+    root = manager.root / "sample"
+    root.mkdir()
+    (root / "README.md").write_text("Existing project")
+    manager.items["sample"] = {
+        "id": "sample", "name": "owner/repo",
+        "url": "https://github.com/owner/repo",
+    }
+
+    class OutlineProvider:
+        async def chat_completion(self, **kwargs):
+            return {"choices": [{"message": {"content": json.dumps({
+                "summary": "Improve project safely",
+                "steps": ["Inspect current behavior", "Implement a focused fix", "Add regression tests"],
+            })}}]}
+
+    outline = asyncio.run(manager.outline(
+        "sample", "Improve the project safely", "ollama", "test-model",
+        ["README.md"], OutlineProvider(),
+    ))
+    assert len(outline["steps"]) == 3
+    assert (root / "README.md").read_text() == "Existing project"
+
+
+def test_agent_outline_rejects_invalid_model_step_count(tmp_path, monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("TOMOS_DATA_DIR", str(tmp_path))
+    manager = CodingWorkspace()
+    root = manager.root / "sample"
+    root.mkdir()
+    (root / "README.md").write_text("Existing project")
+    manager.items["sample"] = {
+        "id": "sample", "name": "owner/repo",
+        "url": "https://github.com/owner/repo",
+    }
+
+    class InvalidOutlineProvider:
+        async def chat_completion(self, **kwargs):
+            return {"choices": [{"message": {"content": '{"summary":"too short","steps":["Only one"]}'}}]}
+
+    with pytest.raises(CodingError, match="invalid multi-step outline"):
+        asyncio.run(manager.outline(
+            "sample", "Improve the project safely", "ollama", "test-model",
+            ["README.md"], InvalidOutlineProvider(),
+        ))
