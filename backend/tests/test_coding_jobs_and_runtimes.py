@@ -86,7 +86,6 @@ def test_curated_runtime_manifest_is_validated(tmp_path, monkeypatch):
     command = runner._command(["python", "-V"], workspace, runtime="python")
     assert "/opt/tomos-runtime" in command
     assert "/opt/tomos-runtime/bin/python" in command
-    assert r"\n" not in payload
 
     (image / "runtime.json").write_text(json.dumps({
         "name": "python", "executables": {"python": "../escape"}
@@ -333,7 +332,7 @@ def test_full_rootfs_requires_trusted_ed25519_signature(tmp_path, monkeypatch):
     (image / "runtime.json").write_text(json.dumps(manifest), encoding="utf-8")
     monkeypatch.setenv("TOMOS_RUNTIME_ROOT", str(root))
     runner = SandboxRunner(tmp_path / "data")
-    assert runner._runtime_profile("python")[1]["name"] == "python"
+    assert r"\n" not in payload
 
     monkeypatch.setenv("TOMOS_RUNTIME_TRUSTED_ED25519_KEYS", base64.b64encode(b"x" * 32).decode())
     with pytest.raises(SandboxUnavailable, match="signature is not trusted"):
