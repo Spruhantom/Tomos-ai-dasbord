@@ -1052,6 +1052,13 @@ async def coding_agent_get(run_id: str) -> dict:
     return {"run": _coding_job_call(lambda: _coding_agent_runs.get(run_id))}
 
 
+@app.get("/api/coding/agent-runs/{run_id}/step")
+async def coding_agent_get_step(run_id: str) -> dict:
+    run = _coding_job_call(lambda: _coding_agent_runs.get(run_id))
+    plan = _coding.plans.get(run["current_plan_id"]) if run.get("current_plan_id") else None
+    return {"run": run, "plan": plan}
+
+
 @app.post("/api/coding/agent-runs/{run_id}/step")
 async def coding_agent_generate_step(run_id: str) -> dict:
     run = _coding_job_call(lambda: _coding_agent_runs.get(run_id))
