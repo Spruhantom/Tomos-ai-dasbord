@@ -6,7 +6,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 bash -n "$INSTALLER"
-grep -q '"--enable-sandbox"' "$INSTALLER"
+grep -q -- '--enable-sandbox' "$INSTALLER"
 grep -q "TOMOS_SECCOMP_REQUIRED=1" "$INSTALLER"
 bash "$INSTALLER" --help | grep -q -- "--enable-sandbox"
 bash "$INSTALLER" --help >/dev/null
