@@ -1021,7 +1021,7 @@ async def coding_job_events(job_id: str):
             )}
             encoded = json.dumps(snapshot, ensure_ascii=False)
             if encoded != previous:
-                yield "event: update\\ndata: " + encoded + "\\n\\n"
+                yield "event: update\ndata: " + encoded + "\n\n"
                 previous = encoded
             if job["status"] in {"succeeded", "failed", "cancelled", "interrupted"}:
                 break
