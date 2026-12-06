@@ -52,7 +52,7 @@ def _copy_regular_file(entry: Path, target: Path, expected, remaining_bytes: int
                     raise ValueError("Source snapshot exceeds the configured size limit.")
                 destination.write(chunk)
         after = os.fstat(descriptor)
-        if (not _same_file(before, after) or before.st_size != after.st_size
+        if (not _same_file(before, after) or after.st_nlink > 1 or before.st_size != after.st_size
                 or before.st_mtime_ns != after.st_mtime_ns
                 or before.st_ctime_ns != after.st_ctime_ns
                 or copied != before.st_size):
@@ -87,7 +87,12 @@ def create_source_snapshot(source: Path, snapshot: Path, output: Path):
         if max_bytes < 1:
             raise ValueError("TOMOS_SOURCE_SNAPSHOT_MAX_BYTES must be positive.")
         for current, dirs, files in os.walk(source, topdown=True, followlinks=False):
-            current_path = Path(current)
+            current_path = _without_symlink_components(Path(current))
+            if current_path != source and source not in current_path.parents:
+                raise ValueError("Source traversal escaped the selected workspace.")
+            current_info = current_path.lstat()
+            if stat.S_ISLNK(current_info.st_mode) or not stat.S_ISDIR(current_info.st_mode):
+                raise ValueError("Source snapshot refuses changed or symbolic-link directories.")
             target_dir = snapshot / current_path.relative_to(source)
             target_dir.mkdir(parents=True, exist_ok=True)
             kept = []
