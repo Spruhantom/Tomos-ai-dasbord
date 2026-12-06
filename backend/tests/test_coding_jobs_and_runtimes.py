@@ -86,7 +86,7 @@ def test_curated_runtime_manifest_is_validated(tmp_path, monkeypatch):
     command = runner._command(["python", "-V"], workspace, runtime="python")
     assert "/opt/tomos-runtime" in command
     assert "/opt/tomos-runtime/bin/python" in command
-    assert runner.runtime_catalog()["runtimes"][0]["name"] == "python"
+    assert r"\n" not in payload
 
     (image / "runtime.json").write_text(json.dumps({
         "name": "python", "executables": {"python": "../escape"}
