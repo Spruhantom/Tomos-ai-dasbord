@@ -33,8 +33,9 @@ class WindowsSandboxRunner:
             raise WindowsSandboxUnavailable("Invalid Windows sandbox command.")
         workspace = workspace.resolve(strict=True)
         output_dir = output_dir.resolve(strict=True)
-        if not workspace.is_dir() or not output_dir.is_dir() or workspace == output_dir:
-            raise WindowsSandboxUnavailable("Source and output directories must be separate directories.")
+        if (not workspace.is_dir() or not output_dir.is_dir() or workspace == output_dir
+                or workspace in output_dir.parents or output_dir in workspace.parents):
+            raise WindowsSandboxUnavailable("Source and output directories must be separate, non-nested directories.")
         # Mandatory integrity labels make the source tree no-write-up for a low-integrity token
         # while explicitly granting the output tree a low-integrity write boundary.
         for path, level in ((workspace, "M"), (output_dir, "L")):
@@ -46,7 +47,15 @@ class WindowsSandboxRunner:
                     raise OSError((result.stderr or result.stdout)[-1000:])
             except (OSError, subprocess.SubprocessError) as exc:
                 raise WindowsSandboxUnavailable("Could not establish Windows source/output integrity labels: " + str(exc)) from exc
-        return self._run_restricted(list(argv), workspace, output_dir, max(1, min(timeout, 300)))
+        mapped_argv = self._map_workspace_paths(argv, workspace, output_dir)
+        return self._run_restricted(mapped_argv, workspace, output_dir, max(1, min(timeout, 300)))
+
+    @staticmethod
+    def _map_workspace_paths(argv: Sequence[str], workspace: Path, output_dir: Path) -> list[str]:
+        source = str(workspace)
+        output = str(output_dir)
+        return [item.replace("/workspace/src", source).replace("/workspace/out", output)
+                for item in argv]
 
     def _run_restricted(self, argv, workspace, output_dir, timeout):
         if platform.system() != "Windows":
@@ -129,10 +138,19 @@ class WindowsSandboxRunner:
             startup.hStdOutput, startup.hStdError = out_handle, err_handle
             startup.hStdInput = wintypes.HANDLE(0)
             command_line = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
+            system_root = os.environ.get("SystemRoot", r"C:\Windows")
+            configured_path = os.getenv("TOMOS_WINDOWS_SANDBOX_PATH", "").strip()
+            if configured_path:
+                path_entries = [str(Path(item).resolve()) for item in configured_path.split(os.pathsep) if item]
+                if not path_entries or any(not Path(item).is_dir() for item in path_entries):
+                    raise WindowsSandboxUnavailable("TOMOS_WINDOWS_SANDBOX_PATH must contain existing tool directories.")
+                safe_path = os.pathsep.join(path_entries)
+            else:
+                safe_path = str(Path(system_root) / "System32")
             env_values = {
-                "PATH": os.environ.get("PATH", r"C:\Windows\System32"),
-                "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
-                "WINDIR": os.environ.get("WINDIR", r"C:\Windows"),
+                "PATH": safe_path,
+                "SystemRoot": system_root,
+                "WINDIR": system_root,
                 "TEMP": str(output_dir), "TMP": str(output_dir), "CI": "1",
             }
             env_block = "\0".join(key + "=" + value for key, value in sorted(env_values.items())) + "\0\0"
